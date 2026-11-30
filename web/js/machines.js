@@ -554,7 +554,7 @@ function editMachine(id) {
     '<h2>' + (m ? 'Modifier la machine' : 'Nouvelle machine') + '</h2>' +
     '<div class="sub">Le filament chargé se change directement depuis la fiche machine.</div>' +
     '<label class="field"><span>Nom</span><input type="text" name="name" placeholder="K2 Plus" value="' + esc(m ? m.name : '') + '"></label>' +
-    '<label class="field"><span>Modèle</span><input type="text" name="model" placeholder="Creality K2 Plus" value="' + esc(m ? m.model : '') + '"></label>' +
+    '<label class="field"><span>Modèle</span><input type="text" name="model" placeholder="Bambu Lab H2S" value="' + esc(m ? m.model : '') + '"></label>' +
     '<div class="sec-title">Liaison réseau</div>' +
     '<div class="hint" style="margin-bottom:10px">Renseignée, l\'app lit l\'avancement directement sur la machine et te notifie à la vraie fin, sans timer à saisir.</div>' +
     '<label class="field"><span>Marque</span>' +
@@ -578,12 +578,12 @@ function editMachine(id) {
       '</label>' +
     '</div>' +
     '<label class="field"><span>Famille de fichiers</span>' +
-      '<input type="text" name="famille" autocapitalize="none" placeholder="k2, p1s, h2s…" value="' +
+      '<input type="text" name="famille" autocapitalize="none" placeholder="p1s, h2s…" value="' +
         esc(pc.famille || '') + '">' +
       '<div class="hint">Le dossier du serveur où sont rangés les gcodes de cette ' +
         'machine. Deux machines de même famille se partagent les fichiers — et ' +
-        'deux machines différentes ne doivent surtout pas. Vide : « k2 » pour une ' +
-        'Creality, « p1s » pour une Bambu.</div>' +
+        'deux machines différentes ne doivent surtout pas. Vide : « h2s » pour une ' +
+        'H2S, « p1s » pour les autres Bambu.</div>' +
     '</label>' +
     '<button class="btn wide" style="margin-bottom:6px" data-x="probe">Tester la liaison</button>' +
     '<div id="probe-out" class="hint"></div>' +
@@ -625,8 +625,7 @@ function editMachine(id) {
       if (del) del.onclick = () => {
         closeSheet();
         confirmSheet('Supprimer ' + m.name + ' ?', 'La machine disparaît du parc. Le stock n\'est pas touché.', 'Supprimer', () => {
-          Native.cancelTimer(m.id);
-          DB.machines = DB.machines.filter(x => x.id !== m.id);
+          retirerMachine(m);
           save(); Printers.push(); render(); toast('Machine supprimée');
         }, true);
       };

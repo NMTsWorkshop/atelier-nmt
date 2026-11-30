@@ -822,6 +822,9 @@ const Biblio = {
     const p = machine && machine.printer;
     if (!p) return '';
     if (p.famille) return String(p.famille).toLowerCase();
+    /* Le défaut Bambu, c'est la P1S. Une H2S saisie sans famille recevait
+       donc les gcodes des P1S, qui n'ont ni le même volume ni la même tête. */
+    if (/h2s/i.test((machine.model || '') + ' ' + (machine.name || ''))) return 'h2s';
     return p.kind === 'moonraker' ? 'k2' : 'p1s';
   },
 
@@ -920,16 +923,31 @@ function fmtRemaining(min) {
    figurent pas ici et se saisissent une fois sur le téléphone. */
 
 const PARC = [
-  { depuis: 1, name: 'K2 Plus 1', model: 'Creality K2 Plus',
-    printer: { kind: 'moonraker', host: '10.1.2.57' } },
-  { depuis: 1, name: 'K2 Plus 2', model: 'Creality K2 Plus',
-    printer: { kind: 'moonraker', host: '10.1.2.59' } },
   { depuis: 1, name: 'P1S 1',     model: 'Bambu Lab P1S',
     printer: { kind: 'bambu', host: '10.1.3.10', serial: '01P09C510800409', code: '' } },
   { depuis: 1, name: 'P1S 2',     model: 'Bambu Lab P1S',
     printer: { kind: 'bambu', host: '10.1.3.11', serial: '01P00C462500170', code: '' } },
-  { depuis: 2, name: 'H2S',       model: 'Creality H2S',
-    printer: { kind: 'moonraker', host: '10.1.3.24', famille: 'h2s' } }
+  { depuis: 2, name: 'H2S 1',     model: 'Bambu Lab H2S',
+    printer: { kind: 'bambu', host: '10.1.3.24', serial: '0938BJ620800510', code: '',
+               famille: 'h2s' } },
+  { depuis: 3, name: 'H2S 2',     model: 'Bambu Lab H2S Full Laser Combo',
+    printer: { kind: 'bambu', host: '10.1.3.25', serial: '0938DJ640700233', code: '',
+               famille: 'h2s' } }
+];
+
+/* Ce qui a changé dans le parc d'un téléphone déjà installé, et qu'un simple
+   ajout ne sait pas faire : retirer une machine partie, ou corriger une fiche
+   posée de travers.
+
+   Version 3 : les deux K2 Plus ont quitté l'atelier, et la H2S avait été
+   posée comme une Creality qui parlerait Moonraker. C'est une Bambu. Sa
+   fiche ne pouvait donc rien lire, ni dans l'app ni sur le serveur. */
+const PARC_CHANGEMENTS = [
+  { depuis: 3, retirer: { host: '10.1.2.57', modele: /k2/i } },
+  { depuis: 3, retirer: { host: '10.1.2.59', modele: /k2/i } },
+  { depuis: 3, corriger: { host: '10.1.3.24', siKind: 'moonraker',
+      name: ['H2S', 'H2S 1'], model: 'Bambu Lab H2S',
+      printer: { kind: 'bambu', serial: '0938BJ620800510', famille: 'h2s' } } }
 ];
 
 /* À incrémenter en ajoutant une machine ci-dessus, avec le même numéro sur
@@ -941,7 +959,7 @@ const PARC = [
    déclenche un passage de plus — mais seulement pour les entrées apparues
    depuis, jamais pour tout le parc. Repasser tout le parc ressusciterait
    une machine supprimée exprès, ce qui est pire que de la ressaisir. */
-const PARC_VERSION = 2;
+const PARC_VERSION = 3;
 
 /* Posé une seule fois. Complète les machines déjà créées plutôt que
    d'en ajouter en double, et ne touche jamais à un code déjà saisi. */
@@ -952,6 +970,10 @@ function seedParc() {
   if (!premier && dejaVu >= PARC_VERSION) return;
   if (premier) DB.settings.parcSeeded = Date.now();
   DB.settings.parcVersion = PARC_VERSION;
+
+  /* Une première installation n'a rien à défaire : elle reçoit directement
+     le parc juste. */
+  if (!premier) appliquerChangementsParc(dejaVu);
 
   PARC.forEach(def => {
     /* Hors première ouverture, on n'ajoute que ce qui est apparu depuis la
@@ -991,6 +1013,48 @@ function seedParc() {
   });
 
   save();
+}
+
+function appliquerChangementsParc(dejaVu) {
+  PARC_CHANGEMENTS.forEach(ch => {
+    if (ch.depuis <= dejaVu) return;
+    if (ch.retirer) {
+      const r = ch.retirer;
+      /* Par l'adresse, et seulement si c'est bien le modèle attendu : une
+         autre machine reprise sur la même adresse ne doit pas disparaître. */
+      DB.machines
+        .filter(m => m.printer && m.printer.host === r.host &&
+                     r.modele.test((m.model || '') + ' ' + (m.name || '')))
+        .forEach(retirerMachine);
+    }
+    if (ch.corriger) {
+      const c = ch.corriger;
+      const m = DB.machines.find(x => x.printer && x.printer.host === c.host);
+      /* Si la fiche a déjà été corrigée à la main, on n'y touche plus. */
+      if (!m || m.printer.kind !== c.siKind) return;
+      Object.assign(m.printer, c.printer);
+      delete m.printer.port;
+      if (!m.model || /creality/i.test(m.model)) m.model = c.model;
+      if (m.name === c.name[0]) m.name = c.name[1];
+    }
+  });
+}
+
+/* Retirer une machine du parc, et ce qui ne vivait que par elle.
+
+   Ses emplacements d'AMS surtout : ils restaient comptés dans le stock
+   « chargé » alors que la machine n'existait plus, et le stock annonçait
+   des kilos qui n'étaient nulle part. */
+function retirerMachine(m) {
+  if (!m) return;
+  if (typeof Native !== 'undefined' && Native.cancelTimer) Native.cancelTimer(m.id);
+  const prefixe = String(m.id) + ':';
+  Object.keys(DB.ams || {}).forEach(cle => {
+    if (cle.indexOf(prefixe) === 0) delete DB.ams[cle];
+  });
+  DB.settings.consoAAttribuer = (DB.settings.consoAAttribuer || [])
+    .filter(x => x.machineId !== m.id);
+  DB.machines = DB.machines.filter(x => x.id !== m.id);
 }
 
 /* ---------- helpers modèle ---------- */

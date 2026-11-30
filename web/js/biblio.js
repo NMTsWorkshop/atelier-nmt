@@ -11,7 +11,7 @@
    ============================================================ */
 
 const FAMILLES = { k2: 'Creality K2 Plus', p1s: 'Bambu Lab P1S',
-                   h2s: 'Creality H2S' };
+                   h2s: 'Bambu Lab H2S' };
 
 let BIB = null;          // dernier index reçu
 let BIB_ERREUR = '';

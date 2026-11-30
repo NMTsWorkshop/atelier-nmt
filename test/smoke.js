@@ -54,7 +54,7 @@ const errors = [];
       if (!localStorage.getItem('nmt_atelier_v1')) {
         localStorage.setItem('nmt_atelier_v1', JSON.stringify({
           machines: [], spools: [], orders: [], weights: {}, ams: {},
-          settings: { parcSeeded: 1, parcVersion: 2 }
+          settings: { parcSeeded: 1, parcVersion: 3 }
         }));
       }
     } catch (e) {}
@@ -1188,7 +1188,7 @@ const errors = [];
       DB.machines = [{ id: 'seul', name: 'La seule', status: 'idle', timer: null,
                        job: null, printer: { kind: 'moonraker', host: '9.9.9.9' } }];
       DB.settings.parcSeeded = 1;
-      DB.settings.parcVersion = 2;          /* a déjà tout vu */
+      DB.settings.parcVersion = 3;          /* a déjà tout vu */
       seedParc();
       const apres = DB.machines.map(m => m.name);
       DB.machines = avant.machines;
@@ -1212,10 +1212,143 @@ const errors = [];
       DB.settings = avant.settings;
       return apres;
     });
-    if (vu.indexOf('H2S') < 0)
-      throw new Error('la H2S n\'est pas arrivée : ' + JSON.stringify(vu));
+    if (vu.indexOf('H2S 1') < 0 || vu.indexOf('H2S 2') < 0)
+      throw new Error('les H2S ne sont pas arrivées : ' + JSON.stringify(vu));
     if (vu.indexOf('K2 Plus 1') >= 0)
       throw new Error('les anciennes sont revenues : ' + JSON.stringify(vu));
+  });
+
+  console.log('\n— le parc change : les K2 partent, la H2S est une Bambu —');
+
+  /* Le téléphone de Nathan, tel qu'il était : deux K2 avec des bobines
+     comptées dans leurs AMS, la H2S posée en Moonraker, et une P1S dont le
+     code LAN a été saisi à la main. */
+  const passerEnV3 = (extra) => page.evaluate((extra) => {
+    const avant = JSON.parse(JSON.stringify(DB));
+    DB.machines = [
+      { id: 'k1', name: 'K2 Plus 1', model: 'Creality K2 Plus', status: 'idle',
+        timer: null, job: null, printer: { kind: 'moonraker', host: '10.1.2.57' } },
+      { id: 'k2', name: 'K2 Plus 2', model: 'Creality K2 Plus', status: 'idle',
+        timer: null, job: null, printer: { kind: 'moonraker', host: '10.1.2.59' } },
+      { id: 'p1', name: 'P1S 1', model: 'Bambu Lab P1S', status: 'idle', timer: null,
+        job: null, printer: { kind: 'bambu', host: '10.1.3.10',
+                              serial: '01P09C510800409', code: 'secret01' } },
+      { id: 'h1', name: 'H2S', model: 'Creality H2S', status: 'idle', timer: null,
+        job: null, printer: { kind: 'moonraker', host: '10.1.3.24', famille: 'h2s' } }
+    ].concat(extra || []);
+    DB.ams = { 'k1:0': { restant: 640, refId: 'x' }, 'k1:1': { restant: 200 },
+               'p1:0': { restant: 900 } };
+    DB.settings.consoAAttribuer = [{ at: 1, machineId: 'k2', grammes: 12 }];
+    DB.settings.parcSeeded = 1;
+    DB.settings.parcVersion = 2;
+    seedParc();
+    const out = {
+      machines: DB.machines.map(m => ({ name: m.name, model: m.model,
+                                        p: Object.assign({}, m.printer) })),
+      ams: Object.keys(DB.ams).sort(),
+      conso: DB.settings.consoAAttribuer.length,
+      version: DB.settings.parcVersion,
+      famille: DB.machines.filter(m => m.printer.host === '10.1.3.24')
+                          .map(m => Biblio.famille(m))[0]
+    };
+    DB.machines = avant.machines; DB.ams = avant.ams; DB.settings = avant.settings;
+    return out;
+  }, extra);
+
+  await step('les deux K2 Plus quittent le parc', async () => {
+    const vu = await passerEnV3();
+    const noms = vu.machines.map(m => m.name);
+    if (noms.some(n => /K2/.test(n)))
+      throw new Error('une K2 est restée : ' + JSON.stringify(noms));
+    if (vu.version !== 3) throw new Error('version non posée : ' + vu.version);
+  });
+
+  await step('et leurs bobines ne restent pas comptées dans le stock', async () => {
+    const vu = await passerEnV3();
+    if (vu.ams.some(c => c.indexOf('k1:') === 0))
+      throw new Error('les emplacements des K2 sont restés : ' + JSON.stringify(vu.ams));
+    if (vu.ams.indexOf('p1:0') < 0)
+      throw new Error('une P1S a perdu sa bobine au passage : ' + JSON.stringify(vu.ams));
+    if (vu.conso !== 0)
+      throw new Error('une consommation à attribuer pointe vers une K2 disparue');
+  });
+
+  await step('la H2S devient une Bambu, avec son numéro de série', async () => {
+    const vu = await passerEnV3();
+    const h = vu.machines.find(m => m.p.host === '10.1.3.24');
+    if (!h) throw new Error('la H2S a disparu');
+    if (h.p.kind !== 'bambu') throw new Error('toujours en ' + h.p.kind);
+    if (h.p.serial !== '0938BJ620800510') throw new Error('série : ' + h.p.serial);
+    if (h.name !== 'H2S 1') throw new Error('nom : ' + h.name);
+    if (!/Bambu/.test(h.model)) throw new Error('modèle : ' + h.model);
+    if (vu.famille !== 'h2s') throw new Error('famille : ' + vu.famille);
+  });
+
+  await step('la deuxième H2S arrive, et la P1S garde son code', async () => {
+    const vu = await passerEnV3();
+    const h2 = vu.machines.find(m => m.name === 'H2S 2');
+    if (!h2 || h2.p.host !== '10.1.3.25' || h2.p.serial !== '0938DJ640700233')
+      throw new Error('H2S 2 absente ou fausse : ' + JSON.stringify(h2));
+    const p = vu.machines.find(m => m.name === 'P1S 1');
+    if (!p || p.p.code !== 'secret01') throw new Error('le code de la P1S a été perdu');
+    /* Trois et pas quatre : ce téléphone n'avait pas de P1S 2, et le parc ne
+       ressuscite pas une machine qu'on a retirée. */
+    if (vu.machines.length !== 3)
+      throw new Error('parc attendu de 3 : ' + JSON.stringify(vu.machines.map(m => m.name)));
+  });
+
+  await step('une autre machine reprise sur l\'adresse d\'une K2 reste', async () => {
+    const vu = await page.evaluate(() => {
+      const avant = JSON.parse(JSON.stringify(DB));
+      DB.machines = [{ id: 'n', name: 'Nouvelle', model: 'Bambu Lab A1', status: 'idle',
+                       timer: null, job: null, printer: { kind: 'bambu', host: '10.1.2.57' } }];
+      DB.settings.parcSeeded = 1; DB.settings.parcVersion = 2;
+      seedParc();
+      const noms = DB.machines.map(m => m.name);
+      DB.machines = avant.machines; DB.settings = avant.settings;
+      return noms;
+    });
+    if (vu.indexOf('Nouvelle') < 0)
+      throw new Error('une machine qui n\'est pas une K2 a été retirée');
+  });
+
+  await step('une H2S déjà corrigée à la main n\'est pas retouchée', async () => {
+    const vu = await page.evaluate(() => {
+      const avant = JSON.parse(JSON.stringify(DB));
+      DB.machines = [{ id: 'h', name: 'Ma H2S', model: 'H2S', status: 'idle', timer: null,
+        job: null, printer: { kind: 'bambu', host: '10.1.3.24', serial: 'AUTRE',
+                              code: 'abcd1234', famille: 'h2s' } }];
+      DB.settings.parcSeeded = 1; DB.settings.parcVersion = 2;
+      seedParc();
+      const m = DB.machines.find(x => x.printer.host === '10.1.3.24');
+      const out = { name: m.name, serial: m.printer.serial, code: m.printer.code };
+      DB.machines = avant.machines; DB.settings = avant.settings;
+      return out;
+    });
+    if (vu.name !== 'Ma H2S' || vu.serial !== 'AUTRE' || vu.code !== 'abcd1234')
+      throw new Error('fiche écrasée : ' + JSON.stringify(vu));
+  });
+
+  await step('une H2S saisie sans famille ne reçoit pas les fichiers des P1S', async () => {
+    const f = await page.evaluate(() =>
+      Biblio.famille({ name: 'H2S 3', model: 'Bambu Lab H2S',
+                       printer: { kind: 'bambu', host: 'x' } }));
+    if (f !== 'h2s') throw new Error('famille : ' + f);
+  });
+
+  await step('supprimer une machine efface ses emplacements d\'AMS', async () => {
+    const vu = await page.evaluate(() => {
+      const avant = JSON.parse(JSON.stringify(DB));
+      DB.machines = [{ id: 'z', name: 'Z', printer: { kind: 'bambu', host: '1.2.3.4' } },
+                     { id: 'y', name: 'Y', printer: { kind: 'bambu', host: '1.2.3.5' } }];
+      DB.ams = { 'z:0': { restant: 500 }, 'y:0': { restant: 300 } };
+      retirerMachine(DB.machines[0]);
+      const out = { m: DB.machines.map(m => m.id), ams: Object.keys(DB.ams) };
+      DB.machines = avant.machines; DB.ams = avant.ams;
+      return out;
+    });
+    if (vu.m.join() !== 'y' || vu.ams.join() !== 'y:0')
+      throw new Error('reste : ' + JSON.stringify(vu));
   });
 
   console.log('\n— le serveur est-il là ? —');

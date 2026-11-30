@@ -1,20 +1,26 @@
 # -*- coding: utf-8 -*-
 """Le parc de machines dans relais.json, sans éditeur de texte.
 
-    python3 machines_regler.py            # liste et propose d'ajouter
-    python3 machines_regler.py --lister    # liste seulement
+    python3 machines_regler.py              # liste, propose d'ajouter ou de retirer
+    python3 machines_regler.py --lister      # liste seulement
+    python3 machines_regler.py --parc-bambu  # le passage au parc tout Bambu
 
 Pourquoi un script : relais.json contient la clé Meross et le jeton de la
 boutique. Chaque ouverture dans nano est une occasion de casser le JSON ou
 d'élargir les droits du fichier. Et surtout, il interroge la machine au
-lieu de supposer — une Creality récente parle Moonraker, mais c'est à elle
-de le dire, pas à nous de le parier.
+lieu de supposer.
+
+Et quand elle ne répond pas, il ne parie plus. Il a parié une fois, sur
+« Moonraker », pour une H2S que le pare-feu empêchait de joindre : c'était
+une Bambu, et sa fiche n'a jamais rien pu lire.
 
 La famille décide quels fichiers vont à cette machine. Deux machines de la
 même famille se partagent les gcodes, et deux machines différentes ne
-doivent surtout pas : une H2S parle Moonraker comme une K2 Plus, et son
-gcode n'a rien à voir — volume, buses, plateau.
+doivent surtout pas : une H2S et une P1S sont toutes deux des Bambu, et
+leurs gcodes n'ont rien à voir — volume, tête, plateau.
 """
+
+import getpass
 
 import json
 import os
@@ -114,18 +120,115 @@ def sonder(hote):
         return "bambu", {}
 
     if sonder_port(hote, 80):
-        print("  Elle répond en HTTP mais pas sur le port 7125 de Moonraker.")
-        print("  Son interface web marche peut-être quand même ; le relais,")
-        print("  lui, ne saura pas la lire.")
+        print("  Elle répond en HTTP mais ni sur 7125 (Moonraker) ni sur 8883")
+        print("  (Bambu).")
     else:
-        print("  Pas de réponse. Vérifie l'adresse, et que la machine est")
-        print("  allumée et sur le réseau.")
+        print("  Pas de réponse. La machine est éteinte, ou un pare-feu sépare")
+        print("  ce serveur de son réseau : une Bambu en 10.1.3.x a besoin que")
+        print("  10.1.2.60 puisse la joindre en TCP.")
     return "", {}
 
 
 def demander(question, defaut=""):
     rep = input("%s%s : " % (question, " [%s]" % defaut if defaut else "")).strip()
     return rep or defaut
+
+
+def demander_code():
+    """Le code d'accès LAN ne s'affiche pas à la saisie : il ouvre la machine
+    à quiconque est sur le réseau."""
+    try:
+        return getpass.getpass("Code d'accès LAN (masqué) : ").strip()
+    except (EOFError, KeyboardInterrupt):
+        return ""
+
+
+def retirer(c):
+    machines = c.get("machines") or []
+    if not machines:
+        print("Aucune machine à retirer.")
+        return False
+    rep = demander("Numéro de la machine à retirer (vide = annuler)")
+    if not rep.isdigit() or not 1 <= int(rep) <= len(machines):
+        print("Rien de changé.")
+        return False
+    m = machines[int(rep) - 1]
+    if demander("Retirer %s (%s) ? (o/N)" % (m.get("nom"), m.get("hote"))).lower() \
+            not in ("o", "oui", "y"):
+        print("Rien de changé.")
+        return False
+    del machines[int(rep) - 1]
+    ecrire(c)
+    print("Fait. %s retirée." % m.get("nom"))
+    return True
+
+
+# Le parc de fin novembre 2026 : plus que des Bambu. Les K2 Plus sont parties,
+# et la première H2S avait été déclarée en Moonraker par erreur.
+PARC_BAMBU = [
+    {"nom": "H2S 1", "hote": "10.1.3.24", "serie": "0938BJ620800510"},
+    {"nom": "H2S 2", "hote": "10.1.3.25", "serie": "0938DJ640700233"},
+]
+K2_PARTIES = ("10.1.2.57", "10.1.2.59")
+
+
+def parc_bambu(c):
+    machines = c.setdefault("machines", [])
+
+    print("=== Passage au parc tout Bambu ===")
+    print("")
+    partir = [m for m in machines
+              if m.get("hote") in K2_PARTIES and m.get("type") == "moonraker"]
+    for m in partir:
+        print("  à retirer : %s (%s)" % (m.get("nom"), m.get("hote")))
+    for d in PARC_BAMBU:
+        deja = next((m for m in machines if m.get("hote") == d["hote"]), None)
+        if deja is None:
+            print("  à ajouter : %s (%s)" % (d["nom"], d["hote"]))
+        elif deja.get("type") != "bambu":
+            print("  à corriger : %s (%s), déclarée en %s"
+                  % (deja.get("nom"), d["hote"], deja.get("type")))
+        else:
+            print("  déjà juste : %s (%s)" % (deja.get("nom"), d["hote"]))
+    print("")
+    if demander("On y va ? (o/N)").lower() not in ("o", "oui", "y"):
+        print("Rien de changé.")
+        return False
+
+    machines[:] = [m for m in machines if m not in partir]
+
+    for d in PARC_BAMBU:
+        deja = next((m for m in machines if m.get("hote") == d["hote"]), None)
+        if deja is not None and deja.get("type") == "bambu" and deja.get("code"):
+            continue    # déjà juste, code compris : on ne touche à rien
+        print("")
+        print("%s (%s) — le code est sur son écran : Réglages, Réseau." % (d["nom"], d["hote"]))
+        code = demander_code()
+        neuve = {"nom": d["nom"], "type": "bambu", "hote": d["hote"],
+                 "serie": d["serie"], "famille": "h2s"}
+        if code:
+            neuve["code"] = code
+        else:
+            print("  Sans code, le relais la verra mais ne pourra pas la lire.")
+        if deja is not None:
+            # on garde son nom s'il a été choisi, pas celui posé par erreur
+            if (deja.get("nom") or "") not in ("", "H2S"):
+                neuve["nom"] = deja["nom"]
+            machines[machines.index(deja)] = neuve
+        else:
+            machines.append(neuve)
+
+    ecrire(c)
+    print("")
+    print("Fait.")
+    lister(c)
+    for d in PARC_BAMBU:
+        if not sonder_port(d["hote"], 8883):
+            print("")
+            print("Attention : %s ne répond pas sur 8883. Le pare-feu doit laisser"
+                  % d["hote"])
+            print("10.1.2.60 la joindre en TCP, sinon elle restera injoignable.")
+    return True
 
 
 def ajouter(c):
@@ -147,11 +250,16 @@ def ajouter(c):
     type_, _info = sonder(hote)
     if not type_:
         print("")
-        if demander("L'ajouter quand même, en Moonraker ? (o/N)").lower() \
-                not in ("o", "oui", "y"):
+        print("On ne devine pas : c'est en devinant qu'une H2S a été déclarée")
+        print("en Moonraker. Elle sera lue dès que le réseau la laissera passer.")
+        rep = demander("Quel type ? b = Bambu, m = Moonraker, vide = annuler").lower()
+        if rep.startswith("b"):
+            type_ = "bambu"
+        elif rep.startswith("m"):
+            type_ = "moonraker"
+        else:
             print("Rien de changé.")
             return False
-        type_ = "moonraker"
 
     print("")
     nom = demander("Nom de la machine, tel qu'il apparaîtra dans l'app")
@@ -171,7 +279,7 @@ def ajouter(c):
     neuve = {"nom": nom, "type": type_, "hote": hote, "famille": famille}
     if type_ == "bambu":
         serie = demander("Numéro de série")
-        code = demander("Code d'accès LAN")
+        code = demander_code()
         if serie:
             neuve["serie"] = serie
         if code:
@@ -201,8 +309,14 @@ def main():
     if "--lister" in sys.argv:
         return 0
     print("")
-    if demander("Ajouter une machine ? (o/N)").lower() in ("o", "oui", "y"):
+    if "--parc-bambu" in sys.argv:
+        parc_bambu(c)
+        return 0
+    rep = demander("a = ajouter, r = retirer, vide = rien").lower()
+    if rep.startswith("a"):
         ajouter(c)
+    elif rep.startswith("r"):
+        retirer(c)
     else:
         print("Rien de changé.")
     return 0
