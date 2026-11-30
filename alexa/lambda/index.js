@@ -75,9 +75,10 @@ const JOUR = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '
 function direHeure(ms, maintenant) {
   const [h, m] = HEURE.format(new Date(ms)).split(':').map(Number);
   let t;
-  if (h === 0 && m === 0) t = 'minuit';
-  else if (h === 12 && m === 0) t = 'midi';
-  else t = h + (h > 1 ? ' heures' : ' heure') + (m ? ' ' + String(m).padStart(2, '0') : '');
+  const mm = m ? ' ' + String(m).padStart(2, '0') : '';
+  if (h === 0) t = 'minuit' + mm;
+  else if (h === 12) t = 'midi' + mm;
+  else t = h + (h > 1 ? ' heures' : ' heure') + mm;
   const demain = JOUR.format(new Date(ms)) !== JOUR.format(new Date(maintenant));
   return (demain ? 'demain à ' : 'à ') + t;
 }
@@ -161,7 +162,7 @@ const CHIFFRES = { un: '1', une: '1', deux: '2', trois: '3', quatre: '4', cinq: 
 
 function normaliser(t) {
   return String(t || '').toLowerCase()
-    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .split(/[\s\-_.]+/).map(w => CHIFFRES[w] || w).join('')
     .replace(/^(la|le)/, '')
     .replace(/pe1esse|p1esse|pun?s/g, 'p1s')

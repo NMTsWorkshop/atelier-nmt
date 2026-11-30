@@ -89,6 +89,10 @@ contient(S.repondre('EtatMachineIntent', date, 'P1S 1', MAINTENANT), 'pas été 
          'et elle le dit');
 
 console.log('\n--- la langue ---');
+dire(S.direHeure(Date.UTC(2026, 10, 30, 23, 52), MAINTENANT) === 'demain à minuit 52',
+     'minuit passé se dit « minuit 52 »', S.direHeure(Date.UTC(2026, 10, 30, 23, 52), MAINTENANT));
+dire(S.direHeure(Date.UTC(2026, 10, 30, 11, 5), MAINTENANT) === 'à midi 05', 'et midi aussi',
+     S.direHeure(Date.UTC(2026, 10, 30, 11, 5), MAINTENANT));
 dire(S.direDuree(60) === '1 heure' && S.direDuree(61) === '1 heure 1' && S.direDuree(1) === '1 minute',
      'singuliers et pluriels');
 dire(S.direFichier('Bob/Armure_Halo-casque.v2.gcode.3mf') === 'Armure Halo casque v2', 'un nom de fichier se dit',
