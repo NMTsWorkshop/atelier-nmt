@@ -4,6 +4,7 @@
     python3 machines_regler.py              # liste, propose d'ajouter ou de retirer
     python3 machines_regler.py --lister      # liste seulement
     python3 machines_regler.py --parc-bambu  # le passage au parc tout Bambu
+    python3 machines_regler.py --alexa       # l'Echo qui annonce les fins
 
 Pourquoi un script : relais.json contient la clé Meross et le jeton de la
 boutique. Chaque ouverture dans nano est une occasion de casser le JSON ou
@@ -300,6 +301,43 @@ def ajouter(c):
     return True
 
 
+def alexa(c):
+    """Le jeton Voice Monkey se tape ici, masqué, et ne quitte pas le Pi."""
+    a = dict(c.get("alexa") or {})
+    print("Echo des fins : %s" % ("configuré, enceinte « %s »" % a.get("appareil")
+                                  if a.get("jeton") and "REMPLIR" not in
+                                  str(a.get("jeton")).upper() else "pas encore"))
+    try:
+        jeton = getpass.getpass("Jeton Voice Monkey (masqué, vide = garder) : ").strip()
+    except (EOFError, KeyboardInterrupt):
+        jeton = ""
+    if jeton:
+        a["jeton"] = jeton
+    a["appareil"] = demander("Identifiant de l'enceinte Voice Monkey",
+                             a.get("appareil") or "chambre")
+    a.setdefault("silence", {"semaine": [22, 7], "week-end": [23, 9]})
+    if not a.get("jeton"):
+        print("Sans jeton, rien n'est changé.")
+        return
+    c["alexa"] = a
+    ecrire(c)
+    print("Enregistré. Redémarre le relais pour qu'il le prenne.")
+    if demander("Faire parler l'Echo maintenant pour essayer ? (o/n)", "o").lower().startswith("o"):
+        sys.path.insert(0, ICI)
+        import annonces
+        try:
+            annonces.Annonces(a, os.devnull)._poster(
+                "Bonjour. C'est l'atelier : je te dirai ici quand une machine a fini.")
+            print("Envoyé. Si l'Echo n'a rien dit, vérifie la routine Voice Monkey "
+                  "dans l'app Alexa.")
+        except urllib.error.HTTPError as e:
+            print("Refusé par Voice Monkey (HTTP %s) : %s"
+                  % (e.code, {401: "jeton faux", 404: "enceinte inconnue",
+                              429: "quota ou verrou"}.get(e.code, "voir leur console")))
+        except Exception as e:
+            print("Voice Monkey injoignable : %s" % e)
+
+
 def main():
     if not os.path.exists(CHEMIN):
         print("relais.json introuvable (%s)." % CHEMIN, file=sys.stderr)
@@ -309,6 +347,9 @@ def main():
     if "--lister" in sys.argv:
         return 0
     print("")
+    if "--alexa" in sys.argv:
+        alexa(c)
+        return 0
     if "--parc-bambu" in sys.argv:
         parc_bambu(c)
         return 0

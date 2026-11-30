@@ -18,6 +18,13 @@
   "marge_delai": 0,
 
   "//shopify": "Le jeton d'ecriture de la boutique. Il reste sur le Pi : celui de l'app ne sait que lire les commandes.",
+  "//alexa": "L'Echo qui annonce les fins, par Voice Monkey. Le jeton fait parler cet Echo : il reste ici. appareil = l'identifiant de l'enceinte creee dans la console Voice Monkey. Silence par defaut 22-7 en semaine, 23-9 le week-end.",
+  "alexa": {
+    "jeton": "A-REMPLIR",
+    "appareil": "chambre",
+    "silence": { "semaine": [22, 7], "week-end": [23, 9] }
+  },
+
   "shopify": {
     "domaine": "A-REMPLIR.myshopify.com",
     "jeton": "A-REMPLIR",

@@ -43,6 +43,10 @@ import urllib.request
 import biblio as bibliotheque
 import commerce
 import entretien
+try:
+    import annonces       # l'Echo de la chambre ; sans lui, le relais tourne quand même
+except ImportError:
+    annonces = None
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 SERVEUR = "https://ntfy.sh/"
@@ -732,15 +736,36 @@ def main():
     # au démarrage on regarde deux heures en arrière, pour reprendre un ordre
     # publié pendant que le Pi redémarrait ; ensuite une fenêtre glissante
     derniers_ordres = "2h"
+    chambre = None
+    if annonces is not None:
+        chambre = annonces.Annonces(c.get("alexa"),
+                                    os.path.join(biblio.racine, "annonces.json"))
+    print("Echo de la chambre : %s" % ("annonce les fins" if chambre and chambre.pret()
+                                       else "non configuré"), flush=True)
     while True:
         debut = time.time()
         etats = relever(machines)
         if contexte is not None:
             contexte.etats = etats
-        for ligne in bibliotheque.suivre(biblio, etats):
+        lignes = bibliotheque.suivre(biblio, etats)
+        for ligne in lignes:
             print("%s — %s : %s %s en %d min"
                   % (time.strftime("%H:%M:%S"), ligne["machine"], ligne["etat"],
                      ligne["fichier"], ligne["minutes"]), flush=True)
+        # --- l'Echo de la chambre : dit maintenant, ou au réveil -----
+        if chambre is not None:
+            try:
+                chambre.noter(lignes)
+                dit = chambre.parler()
+                if dit:
+                    print("%s — Echo : « %s »" % (time.strftime("%H:%M:%S"), dit),
+                          flush=True)
+            except urllib.error.HTTPError as e:
+                print("%s — Echo muet (Voice Monkey HTTP %s)"
+                      % (time.strftime("%H:%M:%S"), e.code), file=sys.stderr, flush=True)
+            except Exception as e:
+                print("%s — Echo muet : %s" % (time.strftime("%H:%M:%S"), e),
+                      file=sys.stderr, flush=True)
         joignables = sum(1 for e in etats.values() if e.get("ok"))
         datees = sum(1 for e in etats.values() if e.get("stale"))
         # --- les ordres venus de l'app, appliqués avant de republier ---

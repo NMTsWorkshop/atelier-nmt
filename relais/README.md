@@ -226,6 +226,37 @@ coup. Chaque ordre Bambu ouvre une session MQTT, et une P1S n'en accepte
 qu'un petit nombre à la fois : quatre connexions simultanées et elle
 décroche.
 
+## L'Echo de la chambre annonce les fins
+
+Quand une machine termine (ou s'arrête en erreur), l'Echo de la chambre le
+dit : « La H2S 1 a terminé. » Une impression qu'on interrompt soi-même
+n'est pas annoncée. Les noms de fichiers restent hors de la phrase.
+
+Ça passe par **Voice Monkey**, une skill Alexa tierce : l'API officielle
+d'Amazon ne sait faire qu'un carillon et un anneau jaune sur tous les Echo,
+pas une phrase sur un seul. Une fois :
+
+1. App Alexa → Skills → activer **Voice Monkey**, lier le compte.
+2. console.voicemonkey.io → *Devices* → créer une enceinte (*Speaker*),
+   noter son identifiant.
+3. App Alexa → Routines : Voice Monkey en crée une par enceinte ; son
+   action doit être « annoncer » sur l'**Echo de la chambre**.
+4. console Voice Monkey → *API credentials* → copier le jeton.
+5. `pi-23-alexa.bat` : tape le jeton (masqué) et l'identifiant ; il fait
+   parler l'Echo une fois pour vérifier. Puis `pi-6-maj.bat`.
+
+Le jeton fait parler cet Echo à quiconque le possède : il reste dans
+`relais.json`, sur le Pi, jamais dans le dépôt ni l'app.
+
+**La nuit, la chambre se tait** : de 22 h à 7 h en semaine, de 23 h à 9 h
+le week-end (vendredi et samedi soir ; dimanche soir est un soir de
+semaine). Ce qui finit pendant ce temps est dit d'un coup à l'heure du
+réveil — « Pendant la nuit : la P1S 2 a terminé. » La file est gardée dans
+`annonces.json`, un redémarrage nocturne du Pi ne la perd pas. Le
+téléphone reçoit toujours sa notification, à toute heure. Les heures se
+changent dans `relais.json` (`"silence": {"semaine": [22, 7], "week-end":
+[23, 9]}`). Le Pi doit être à l'heure de Paris (`timedatectl`).
+
 ## Ajouter une machine au parc
 
 `machines_regler.py` liste le parc et en ajoute une, sans ouvrir
