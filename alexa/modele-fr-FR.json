@@ -1,0 +1,218 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "mon atelier",
+      "intents": [
+        {
+          "name": "EtatToutesIntent",
+          "samples": [
+            "où en sont les machines",
+            "l'état des machines",
+            "l'état de toutes les machines",
+            "fais le point",
+            "quelles machines tournent",
+            "quelles machines impriment",
+            "comment vont les machines",
+            "que font les machines"
+          ],
+          "slots": []
+        },
+        {
+          "name": "ProchaineFinIntent",
+          "samples": [
+            "quand finit la prochaine machine",
+            "quand termine la prochaine machine",
+            "quelle machine finit en premier",
+            "quelle est la prochaine machine à finir",
+            "laquelle finit en premier",
+            "quelle impression finit en premier",
+            "quand est-ce que la prochaine machine termine"
+          ],
+          "slots": []
+        },
+        {
+          "name": "ToutFiniIntent",
+          "samples": [
+            "quand tout sera fini",
+            "quand est-ce que tout sera fini",
+            "quand toutes les machines auront fini",
+            "à quelle heure tout sera terminé",
+            "quand finit la dernière machine",
+            "quand est-ce que la dernière machine termine"
+          ],
+          "slots": []
+        },
+        {
+          "name": "ProblemeIntent",
+          "samples": [
+            "est-ce qu'il y a un problème",
+            "est-ce qu'une machine a un problème",
+            "y a-t-il une erreur",
+            "est-ce qu'une machine est en erreur",
+            "est-ce que tout va bien",
+            "une machine est-elle bloquée"
+          ],
+          "slots": []
+        },
+        {
+          "name": "EtatMachineIntent",
+          "samples": [
+            "où en est la {machine}",
+            "où en est {machine}",
+            "l'état de la {machine}",
+            "l'état de {machine}",
+            "que fait la {machine}",
+            "comment va la {machine}",
+            "qu'est-ce qu'imprime la {machine}",
+            "la {machine}"
+          ],
+          "slots": [
+            {
+              "name": "machine",
+              "type": "MACHINE"
+            }
+          ]
+        },
+        {
+          "name": "FinMachineIntent",
+          "samples": [
+            "quand finit la {machine}",
+            "quand termine la {machine}",
+            "quand est-ce que la {machine} termine",
+            "à quelle heure finit la {machine}",
+            "combien de temps reste-t-il sur la {machine}",
+            "combien de temps il reste à la {machine}",
+            "quand finit {machine}"
+          ],
+          "slots": [
+            {
+              "name": "machine",
+              "type": "MACHINE"
+            }
+          ]
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NoIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        }
+      ],
+      "types": [
+        {
+          "name": "MACHINE",
+          "values": [
+            {
+              "id": "P1S_1",
+              "name": {
+                "value": "P1S 1",
+                "synonyms": [
+                  "p1s un",
+                  "p1s 1",
+                  "p un s un",
+                  "p un s 1",
+                  "pé un esse un",
+                  "pé un esse 1",
+                  "première p1s"
+                ]
+              }
+            },
+            {
+              "id": "P1S_2",
+              "name": {
+                "value": "P1S 2",
+                "synonyms": [
+                  "p1s deux",
+                  "p1s 2",
+                  "p un s deux",
+                  "p un s 2",
+                  "pé un esse deux",
+                  "pé un esse 2",
+                  "deuxième p1s"
+                ]
+              }
+            },
+            {
+              "id": "H2S_1",
+              "name": {
+                "value": "H2S 1",
+                "synonyms": [
+                  "h2s un",
+                  "h2s 1",
+                  "h deux s un",
+                  "h deux s 1",
+                  "ache deux esse un",
+                  "ache deux esse 1",
+                  "première h2s"
+                ]
+              }
+            },
+            {
+              "id": "H2S_2",
+              "name": {
+                "value": "H2S 2",
+                "synonyms": [
+                  "h2s deux",
+                  "h2s 2",
+                  "h deux s deux",
+                  "h deux s 2",
+                  "ache deux esse deux",
+                  "ache deux esse 2",
+                  "deuxième h2s"
+                ]
+              }
+            },
+            {
+              "id": "H2S_3",
+              "name": {
+                "value": "H2S 3",
+                "synonyms": [
+                  "h2s trois",
+                  "h2s 3",
+                  "h deux s trois",
+                  "h deux s 3",
+                  "ache deux esse trois",
+                  "ache deux esse 3",
+                  "troisième h2s"
+                ]
+              }
+            },
+            {
+              "id": "H2S_4",
+              "name": {
+                "value": "H2S 4",
+                "synonyms": [
+                  "h2s quatre",
+                  "h2s 4",
+                  "h deux s quatre",
+                  "h deux s 4",
+                  "ache deux esse quatre",
+                  "ache deux esse 4",
+                  "quatrième h2s"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

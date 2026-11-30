@@ -188,12 +188,34 @@ public class Relay {
             try {
                 JSONObject l = new JSONObject(ligne);
                 if (!"message".equals(l.optString("event"))) continue;
-                JSONObject charge = new JSONObject(l.optString("message", "{}"));
+                JSONObject charge = deballer(new JSONObject(l.optString("message", "{}")));
                 if (charge.optJSONObject("machines") != null) dernierMsg = charge;
             } catch (Exception ignored) {
             }
         }
         return dernierMsg == null ? new JSONObject() : dernierMsg;
+    }
+
+    /**
+     * Un relevé trop gros pour ntfy arrive compressé : zlib, puis base64, dans
+     * le champ « z ». Un relevé qui tient en clair arrive tel quel.
+     */
+    static JSONObject deballer(JSONObject charge) {
+        String z = charge.optString("z", "");
+        if (z.length() == 0) return charge;
+        try {
+            byte[] brut = android.util.Base64.decode(z, android.util.Base64.DEFAULT);
+            java.util.zip.InflaterInputStream in = new java.util.zip.InflaterInputStream(
+                    new java.io.ByteArrayInputStream(brut));
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] tampon = new byte[8192];
+            int n;
+            while ((n = in.read(tampon)) > 0) out.write(tampon, 0, n);
+            in.close();
+            return new JSONObject(new String(out.toByteArray(), "UTF-8"));
+        } catch (Exception e) {
+            return new JSONObject();
+        }
     }
 
     static JSONObject machinesDepuis(String corps) {

@@ -28,6 +28,8 @@ Réglages dans relais.json, à côté de ce fichier :
 """
 
 import json
+import zlib
+import base64
 import os
 import socket
 import ssl
@@ -213,6 +215,37 @@ def _paquet(s):
     return entete >> 4, _recevoir(s, val)
 
 
+def puce_bambu(t):
+    """Ce que la puce RFID d'une bobine Bambu dit d'elle.
+
+    L'identifiant est propre à la bobine physique : c'est lui qui permet de
+    la reconnaître quand elle change de machine. Une bobine sans puce (une
+    Sunlu, par exemple) le rapporte tout à zéro, et n'en a donc pas. Le
+    niveau est un pourcentage estimé par l'AMS, -1 quand il ne sait pas.
+    """
+    out = {}
+    uuid = str(t.get("tray_uuid") or "").strip()
+    if uuid and uuid.strip("0"):
+        out["uuid"] = uuid
+    try:
+        r = int(t.get("remain", -1))
+        if 0 <= r <= 100:
+            out["remain"] = r
+    except (TypeError, ValueError):
+        pass
+    try:
+        w = int(float(t.get("tray_weight") or 0))
+        if w > 0:
+            out["poids"] = w
+    except (TypeError, ValueError):
+        pass
+    for cle, nom in (("tray_sub_brands", "produit"), ("tray_info_idx", "idx")):
+        v = str(t.get(cle) or "").strip()
+        if v:
+            out[nom] = v
+    return out
+
+
 def lire_bambu(m, duree=15):
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
@@ -298,8 +331,10 @@ def lire_bambu(m, duree=15):
                 bobines.append({"slot": str(idx), "type": "?", "color": "", "inconnue": True})
             elif type_:
                 c = str(t.get("tray_color") or "")
-                bobines.append({"slot": str(idx), "type": type_,
-                                "color": "#" + c[:6] if len(c) >= 6 else ""})
+                b = {"slot": str(idx), "type": type_,
+                     "color": "#" + c[:6] if len(c) >= 6 else ""}
+                b.update(puce_bambu(t))
+                bobines.append(b)
     ext = p.get("vt_tray") or {}
     if ext.get("tray_type"):
         c = str(ext.get("tray_color") or "")
@@ -508,6 +543,36 @@ def publier_corps(sujet, corps, titre):
         return r.status
 
 
+# Au-delà de 4096 octets, ntfy ne transmet plus un message comme du texte :
+# il en fait une pièce jointe, et ni l'app ni Alexa n'y trouvent plus de
+# relevé. Six machines avec les puces de leurs bobines dépassent ce seuil.
+# Le JSON d'un relevé se répète énormément et se compresse d'un facteur 4
+# ou 5 ; on ne le compresse qu'au-delà de ce seuil, pour qu'une app pas
+# encore mise à jour continue de lire un relevé qui tient en clair.
+SEUIL_CLAIR = 3500
+LIMITE_NTFY = 4096
+
+
+def emballer_releve(charge):
+    clair = json.dumps(charge, ensure_ascii=False).encode("utf-8")
+    if len(clair) <= SEUIL_CLAIR:
+        return clair
+    z = base64.b64encode(zlib.compress(clair, 9)).decode("ascii")
+    corps = json.dumps({"v": charge.get("v", 1), "at": charge.get("at"),
+                        "z": z}).encode("utf-8")
+    if len(corps) > LIMITE_NTFY:
+        print("Attention : relevé de %d octets même compressé, ntfy en fera "
+              "une pièce jointe." % len(corps), file=sys.stderr)
+    return corps
+
+
+def deballer_releve(charge):
+    """L'inverse, pour les tests et le diagnostic."""
+    if isinstance(charge, dict) and "z" in charge:
+        return json.loads(zlib.decompress(base64.b64decode(charge["z"])).decode("utf-8"))
+    return charge
+
+
 def publier(sujet, etats, envois=None):
     # les champs bruts des machines servent au diagnostic sur place ; ntfy
     # limite un message à quelques kilo-octets, ils n'y vont pas. « prevu »
@@ -541,7 +606,7 @@ def publier(sujet, etats, envois=None):
     consos = bibliotheque.consos_publiques()
     if consos:
         charge["consos"] = consos
-    corps = json.dumps(charge, ensure_ascii=False).encode("utf-8")
+    corps = emballer_releve(charge)
     req = urllib.request.Request(SERVEUR + sujet, data=corps, method="POST")
     req.add_header("Content-Type", "application/json")
     req.add_header("Title", "atelier")

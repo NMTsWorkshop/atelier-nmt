@@ -31,6 +31,7 @@ function renderStock() {
   let out = '';
 
   /* ---- ce qui est chargé sur les machines ---- */
+  out += blocRattacher();
   out += blocOrphelines();
   out += blocAAttribuer();
   out += blocChargees();
@@ -178,6 +179,47 @@ function blocAAttribuer() {
     '</div>';
   });
   return out;
+}
+
+/* Les bobines Bambu neuves dont on n'a pas su dire de quelle référence du
+   stock elles sortent. Un appui, et le lien est retenu pour les suivantes. */
+function blocRattacher() {
+  const file = bobinesARattacher();
+  if (!file.length) return '';
+  let out = '<div class="sec-title">Bobines à rattacher</div>';
+  file.forEach(b => {
+    const m = machineById(b.machineId);
+    const mat = String(b.type || '').toUpperCase();
+    const refs = activeSpools()
+      .filter(sp => String(sp.material || '').toUpperCase() === mat)
+      .sort((x, y) => distanceCouleur(x.colorHex, b.color) - distanceCouleur(y.colorHex, b.color));
+    out += '<div class="card tight" style="margin-bottom:8px">' +
+      '<div class="row" style="gap:9px">' + dot(b.color) +
+        '<div class="grow"><div class="t">' + esc(b.produit || b.type || 'Bobine') + '</div>' +
+        '<div class="s">' + esc(m ? m.name : '?') + ' · emplacement ' + esc(String(b.slot)) +
+          (typeof b.remain === 'number' ? ' · ' + b.remain + ' %' : '') + '</div></div>' +
+      '</div>' +
+      '<div class="hint" style="margin:7px 0">De quelle référence du stock sort-elle ?</div>' +
+      '<div class="row wrap" style="gap:6px">' +
+        refs.map(sp => '<button class="chip" onclick="rattacherDepuisStock(\'' + esc(b.uuid) +
+          '\',\'' + esc(sp.id) + '\')"><span class="dot" style="background:' + esc(sp.colorHex) +
+          '"></span>' + esc(spoolLabel(sp)) + ' <b class="mono" style="font-size:11px">' +
+          (sp.sealed || 0) + '</b></button>').join('') +
+        '<button class="chip" onclick="horsStockDepuisStock(\'' + esc(b.uuid) +
+          '\')">Pas du stock</button>' +
+      '</div>' +
+    '</div>';
+  });
+  return out;
+}
+
+function rattacherDepuisStock(uuid, refId) {
+  if (rattacherBobine(uuid, refId)) { render(); toast('Rattachée, sortie de la réserve', 'ok'); }
+}
+
+function horsStockDepuisStock(uuid) {
+  bobineHorsStock(uuid);
+  render();
 }
 
 function rangerConso(at, machineId, slot) {

@@ -1351,6 +1351,135 @@ const errors = [];
       throw new Error('reste : ' + JSON.stringify(vu));
   });
 
+  console.log('\n— les bobines Bambu, suivies par leur puce —');
+
+  /* Le cas de Nathan : il saisit ce qu'il achète, une bobine qui entre dans
+     un AMS sort de la réserve, et elle est suivie d'une machine à l'autre. */
+  const bobines = (scenario) => page.evaluate((scenario) => {
+    const avant = JSON.parse(JSON.stringify(DB));
+    const avantP = PSTATES;
+    DB.machines = [
+      { id: 'pa', name: 'P1S 1', printer: { kind: 'bambu', host: '10.0.0.1' } },
+      { id: 'hb', name: 'H2S 1', printer: { kind: 'bambu', host: '10.0.0.2' } }
+    ];
+    DB.spools = [
+      { id: 'noir', brand: 'Bambu Lab', material: 'PLA', color: 'Noir', colorHex: '#1a1a1a',
+        spoolSize: 1000, sealed: 3, open: 0 },
+      { id: 'rouge', brand: 'Bambu Lab', material: 'PLA', color: 'Rouge', colorHex: '#d12a2a',
+        spoolSize: 1000, sealed: 2, open: 0 },
+      { id: 'gris1', brand: 'Bambu Lab', material: 'PETG', color: 'Gris', colorHex: '#8a8f96',
+        spoolSize: 1000, sealed: 1, open: 0 },
+      { id: 'gris2', brand: 'Sunlu', material: 'PETG', color: 'Gris', colorHex: '#8a8f96',
+        spoolSize: 1000, sealed: 1, open: 0 }
+    ];
+    DB.ams = {}; DB.bobines = {};
+    DB.settings.inventaireBobines = {}; DB.settings.liensBambu = {};
+    const lire = (etats) => { PSTATES = etats; return suivreBobines(); };
+    const tray = (slot, uuid, type, color, remain, extra) =>
+      Object.assign({ slot: String(slot), type: type, color: color, uuid: uuid,
+                      remain: remain, poids: 1000, produit: type + ' Basic',
+                      idx: 'GF' + type }, extra || {});
+    const out = { log: [] };
+    const photo = (nom) => out.log.push({ nom: nom,
+      reserve: Object.fromEntries(DB.spools.map(sp => [sp.id, sp.sealed])),
+      ams: JSON.parse(JSON.stringify(DB.ams)),
+      bobines: JSON.parse(JSON.stringify(DB.bobines)) });
+    try { scenario.split(',').forEach(etape => {
+      if (etape === 'inventaire') {
+        lire({ pa: { ok: true, ams: [tray(0, 'U-DEJA', 'PLA', '#000000', 40),
+                                     { slot: '1', type: 'PLA', color: '#ffffff' }] },
+               hb: { ok: true, ams: [] } });
+      } else if (etape === 'neuve') {
+        lire({ pa: { ok: true, ams: [tray(0, 'U-DEJA', 'PLA', '#000000', 38),
+                                     tray(2, 'U-NEUVE', 'PLA', '#050505', 100)] },
+               hb: { ok: true, ams: [] } });
+      } else if (etape === 'deplacee') {
+        lire({ pa: { ok: true, ams: [tray(0, 'U-DEJA', 'PLA', '#000000', 38)] },
+               hb: { ok: true, ams: [tray(3, 'U-NEUVE', 'PLA', '#050505', 92)] } });
+      } else if (etape === 'ambigue') {
+        lire({ pa: { ok: true, ams: [] },
+               hb: { ok: true, ams: [tray(0, 'U-GRIS', 'PETG', '#8a8f96', 100)] } });
+      } else if (etape === 'rattacher') {
+        rattacherBobine('U-GRIS', 'gris1');
+      } else if (etape === 'grisbis') {
+        lire({ pa: { ok: true, ams: [] },
+               hb: { ok: true, ams: [tray(0, 'U-GRIS', 'PETG', '#8a8f96', 60),
+                                     tray(1, 'U-GRIS2', 'PETG', '#8a8f96', 100)] } });
+      } else if (etape === 'vide') {
+        lire({ pa: { ok: true, ams: [tray(0, 'U-DEJA', 'PLA', '#000000', 0)] },
+               hb: { ok: true, ams: [] } });
+      } else if (etape === 'perime') {
+        lire({ pa: { ok: true, stale: true, ams: [tray(1, 'U-FANTOME', 'PLA', '#000000', 100)] },
+               hb: { ok: true, ams: [] } });
+      }
+      photo(etape);
+    }); } finally {
+      DB.machines = avant.machines; DB.spools = avant.spools; DB.ams = avant.ams;
+      DB.bobines = avant.bobines || {}; DB.settings = avant.settings; PSTATES = avantP;
+    }
+    return out.log;
+  }, scenario);
+
+  await step('ce qui est déjà dans les AMS est inventorié sans rien décompter', async () => {
+    const [i] = await bobines('inventaire');
+    if (i.reserve.noir !== 3) throw new Error('réserve touchée : ' + JSON.stringify(i.reserve));
+    if (!i.bobines['U-DEJA'] || i.bobines['U-DEJA'].origine !== 'inventaire')
+      throw new Error('bobine non inventoriée : ' + JSON.stringify(i.bobines));
+    if (i.ams['pa:0'].restant !== 400) throw new Error('niveau : ' + i.ams['pa:0'].restant);
+  });
+
+  await step('une bobine sans puce est laissée à la gestion manuelle', async () => {
+    const [i] = await bobines('inventaire');
+    if (Object.keys(i.bobines).length !== 1)
+      throw new Error('une bobine sans puce a été suivie : ' + Object.keys(i.bobines));
+    if (i.ams['pa:1']) throw new Error('un niveau inventé pour la bobine sans puce');
+  });
+
+  await step('une bobine qui entre dans un AMS sort de la réserve', async () => {
+    const [, n] = await bobines('inventaire,neuve');
+    if (n.reserve.noir !== 2) throw new Error('réserve du noir : ' + n.reserve.noir);
+    if (n.reserve.rouge !== 2) throw new Error('le rouge a été décompté');
+    const b = n.bobines['U-NEUVE'];
+    if (!b || b.refId !== 'noir' || b.origine !== 'stock')
+      throw new Error('bobine mal rattachée : ' + JSON.stringify(b));
+    if (n.ams['pa:2'].restant !== 1000 || n.ams['pa:2'].refId !== 'noir')
+      throw new Error('emplacement : ' + JSON.stringify(n.ams['pa:2']));
+  });
+
+  await step('déplacée sur une autre machine, elle ne ressort pas du stock', async () => {
+    const [, , d] = await bobines('inventaire,neuve,deplacee');
+    if (d.reserve.noir !== 2) throw new Error('décomptée deux fois : ' + d.reserve.noir);
+    if (d.ams['pa:2']) throw new Error('elle est restée sur son ancien emplacement');
+    if (!d.ams['hb:3'] || d.ams['hb:3'].restant !== 920 || d.ams['hb:3'].refId !== 'noir')
+      throw new Error('nouvel emplacement : ' + JSON.stringify(d.ams['hb:3']));
+    if (d.bobines['U-NEUVE'].machineId !== 'hb') throw new Error('machine non suivie');
+  });
+
+  await step('deux références possibles : on ne devine pas', async () => {
+    const [, a] = await bobines('inventaire,ambigue');
+    if (a.reserve.gris1 !== 1 || a.reserve.gris2 !== 1)
+      throw new Error('une réserve a été décomptée au hasard : ' + JSON.stringify(a.reserve));
+    if (a.bobines['U-GRIS'].origine !== 'a_rattacher') throw new Error('pas mise en attente');
+  });
+
+  await step('rattachée une fois, la suivante du même produit se range seule', async () => {
+    const [, , r, g] = await bobines('inventaire,ambigue,rattacher,grisbis');
+    if (r.reserve.gris1 !== 0 || r.reserve.gris2 !== 1)
+      throw new Error('rattachement : ' + JSON.stringify(r.reserve));
+    if (g.bobines['U-GRIS2'].origine !== 'stock' || g.bobines['U-GRIS2'].refId !== 'gris1')
+      throw new Error('le lien n\'a pas été retenu : ' + JSON.stringify(g.bobines['U-GRIS2']));
+  });
+
+  await step('une bobine à 0 % est marquée finie', async () => {
+    const [, v] = await bobines('inventaire,vide');
+    if (!v.bobines['U-DEJA'].finie) throw new Error('pas marquée finie');
+  });
+
+  await step('une lecture périmée ne fait rien sortir du stock', async () => {
+    const [, p] = await bobines('inventaire,perime');
+    if (p.bobines['U-FANTOME']) throw new Error('une lecture périmée a créé une bobine');
+  });
+
   console.log('\n— le serveur est-il là ? —');
 
   /* La question que Nathan posait à voix haute chaque fois que quelque chose

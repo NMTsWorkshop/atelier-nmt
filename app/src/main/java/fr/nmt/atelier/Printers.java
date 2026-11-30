@@ -368,6 +368,7 @@ public class Printers {
                         s.put("slot", t.optString("id", String.valueOf(j)));
                         s.put("type", type);
                         s.put("color", cleanColor(t.optString("tray_color", "")));
+                        puce(t, s);
                         slots.put(s);
                     }
                 }
@@ -387,6 +388,27 @@ public class Printers {
             }
         }
         out.put("ams", slots);
+    }
+
+    /**
+     * Ce que la puce RFID d'une bobine Bambu dit d'elle : un identifiant
+     * propre à la bobine physique, qui la suit d'une machine à l'autre, et le
+     * niveau que l'AMS estime. Une bobine sans puce rapporte un identifiant
+     * tout à zéro : elle n'en a pas.
+     */
+    static void puce(JSONObject t, JSONObject s) throws Exception {
+        String uuid = t.optString("tray_uuid", "").trim();
+        if (uuid.length() > 0 && uuid.replace("0", "").length() > 0) s.put("uuid", uuid);
+        int r = t.optInt("remain", -1);
+        if (r >= 0 && r <= 100) s.put("remain", r);
+        int w = 0;
+        try { w = (int) Double.parseDouble(t.optString("tray_weight", "0")); }
+        catch (NumberFormatException ignored) { }
+        if (w > 0) s.put("poids", w);
+        String produit = t.optString("tray_sub_brands", "").trim();
+        if (produit.length() > 0) s.put("produit", produit);
+        String idx = t.optString("tray_info_idx", "").trim();
+        if (idx.length() > 0) s.put("idx", idx);
     }
 
     /**

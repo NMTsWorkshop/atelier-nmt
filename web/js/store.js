@@ -33,6 +33,8 @@ const DEFAULT_DB = {
   spools: [],
   /* niveaux des bobines detectees, par « machine:emplacement » */
   ams: {},
+  /* les bobines Bambu, suivies par l'identifiant de leur puce */
+  bobines: {},
   orders: [],
   weights: {},
   settings: {
@@ -302,6 +304,7 @@ const Printers = {
     if (!this.ok()) return PSTATES;
     try { PSTATES = JSON.parse(window.NMT.printerStates() || '{}'); }
     catch (e) { PSTATES = {}; }
+    suivreBobines();
     return PSTATES;
   },
 
@@ -343,6 +346,7 @@ const Printers = {
   sync() {
     return nativeCall('syncPrinters', []).then(res => {
       PSTATES = res && typeof res === 'object' ? res : {};
+      suivreBobines();
       return PSTATES;
     });
   },
@@ -1054,6 +1058,10 @@ function retirerMachine(m) {
   });
   DB.settings.consoAAttribuer = (DB.settings.consoAAttribuer || [])
     .filter(x => x.machineId !== m.id);
+  Object.values(DB.bobines || {}).forEach(b => {
+    if (b.machineId === m.id) { delete b.machineId; delete b.slot; }
+  });
+  if (DB.settings.inventaireBobines) delete DB.settings.inventaireBobines[m.id];
   DB.machines = DB.machines.filter(x => x.id !== m.id);
 }
 
@@ -1182,6 +1190,186 @@ function amsConnusDe(machineId) {
     out.push({ slot: cle.slice(i + 1), fiche: DB.ams[cle] });
   });
   return out;
+}
+
+/* ============================================================
+   Les bobines Bambu, suivies par leur puce
+   ============================================================
+
+   Une bobine Bambu porte une puce RFID que l'AMS lit : un identifiant propre
+   à la bobine physique, et un niveau qu'il estime. Ça change tout pour le
+   stock. Nathan saisit ce qu'il achète ; dès qu'une bobine jamais vue entre
+   dans un AMS, c'est qu'elle sort de la réserve, et on la décompte. Et comme
+   l'identifiant la suit, une bobine déplacée d'une machine à l'autre reste
+   la même : elle ne sort pas deux fois du stock, et son niveau la suit.
+
+   Deux garde-fous :
+   - la première fois qu'on lit une machine, ce qu'elle porte déjà est
+     inventorié sans rien décompter : ces bobines-là sont sorties du stock
+     bien avant ce mécanisme ;
+   - si on ne sait pas à quelle référence du stock rattacher une bobine
+     neuve, on ne devine pas : elle attend dans « À rattacher ».
+
+   Une bobine sans puce (une Sunlu) n'a pas d'identifiant et reste gérée
+   comme avant, à la main. */
+
+function cleLienBambu(t) {
+  return String(t.idx || t.produit || t.type || '') + '|' +
+         String(t.color || '').toLowerCase();
+}
+
+function distanceCouleur(a, b) {
+  const v = h => {
+    const x = String(h || '').replace('#', '');
+    if (x.length < 6) return null;
+    return [0, 2, 4].map(i => parseInt(x.substr(i, 2), 16));
+  };
+  const p = v(a), q = v(b);
+  if (!p || !q) return 999;
+  return Math.sqrt(p.reduce((t, c, i) => t + (c - q[i]) * (c - q[i]), 0));
+}
+
+/* La référence du stock d'où sort cette bobine, ou null si on ne sait pas.
+   Un lien déjà fait par Nathan l'emporte. Sinon, même matière, une bobine
+   en réserve, et une couleur nettement plus proche que les autres. */
+function refPourBobine(t) {
+  const liens = DB.settings.liensBambu || {};
+  const lie = spoolById(liens[cleLienBambu(t)]);
+  if (lie && !lie.archived) return lie;
+  const mat = String(t.type || '').toUpperCase();
+  const cands = activeSpools()
+    .filter(sp => (sp.sealed || 0) > 0 && String(sp.material || '').toUpperCase() === mat)
+    .map(sp => ({ sp: sp, d: distanceCouleur(sp.colorHex, t.color) }))
+    .sort((x, y) => x.d - y.d);
+  if (!cands.length || cands[0].d > 80) return null;
+  if (cands.length > 1 && cands[1].d - cands[0].d < 30) return null;
+  return cands[0].sp;
+}
+
+function grammesBobine(b) {
+  return (typeof b.remain === 'number' && b.poids)
+    ? Math.round(b.remain * b.poids / 100) : null;
+}
+
+/* Appelé après chaque relève. Renvoie les événements du passage, pour les
+   tests et les messages. */
+function suivreBobines() {
+  DB.bobines = DB.bobines || {};
+  DB.settings.inventaireBobines = DB.settings.inventaireBobines || {};
+  const evts = [];
+  let change = false;
+
+  DB.machines.forEach(m => {
+    const st = PSTATES[m.id];
+    if (!st || !st.ok || st.stale || !Array.isArray(st.ams)) return;
+    const premiere = !DB.settings.inventaireBobines[m.id];
+
+    st.ams.forEach(t => {
+      if (!t || !t.uuid) return;
+      let b = DB.bobines[t.uuid];
+      if (!b) {
+        b = { uuid: t.uuid, entreeA: Date.now() };
+        DB.bobines[t.uuid] = b;
+        change = true;
+        if (premiere) {
+          b.origine = 'inventaire';
+        } else {
+          const ref = refPourBobine(t);
+          if (ref) {
+            ref.sealed = Math.max(0, (ref.sealed || 0) - 1);
+            b.refId = ref.id;
+            b.origine = 'stock';
+            evts.push({ quoi: 'sortie', uuid: t.uuid, refId: ref.id, machine: m.name });
+          } else {
+            b.origine = 'a_rattacher';
+            evts.push({ quoi: 'a_rattacher', uuid: t.uuid, machine: m.name });
+          }
+        }
+      }
+      if (b.machineId && (b.machineId !== m.id || String(b.slot) !== String(t.slot))) {
+        evts.push({ quoi: 'deplacee', uuid: t.uuid, de: b.machineId, vers: m.id });
+      }
+      const avant = JSON.stringify(b);
+      Object.assign(b, {
+        machineId: m.id, slot: String(t.slot), type: t.type, color: t.color,
+        produit: t.produit || b.produit, idx: t.idx || b.idx,
+        poids: t.poids || b.poids, vueA: b.vueA
+      });
+      if (typeof t.remain === 'number') b.remain = t.remain;
+      if (b.remain === 0 && !b.finie) {
+        b.finie = Date.now();
+        evts.push({ quoi: 'finie', uuid: t.uuid, machine: m.name });
+      }
+      if (JSON.stringify(b) !== avant) change = true;
+
+      /* L'emplacement affiche ce que dit la puce : c'est une mesure, nos
+         déductions à chaque impression n'étaient qu'une estimation. */
+      const g = grammesBobine(b);
+      const f = amsFiche(m.id, t.slot) || {};
+      if ((g !== null && f.restant !== g) || f.uuid !== t.uuid ||
+          (b.refId && f.refId !== b.refId)) {
+        DB.ams = DB.ams || {};
+        const nf = Object.assign({}, f, { uuid: t.uuid, at: Date.now() });
+        if (g !== null) nf.restant = g;
+        if (b.refId) nf.refId = b.refId;
+        if (b.poids) nf.taille = b.poids;
+        DB.ams[cleAms(m.id, t.slot)] = nf;
+        change = true;
+      }
+    });
+
+    if (premiere) { DB.settings.inventaireBobines[m.id] = Date.now(); change = true; }
+  });
+
+  /* une bobine qui a quitté son emplacement ne doit plus y laisser son niveau */
+  Object.keys(DB.ams || {}).forEach(cle => {
+    const f = DB.ams[cle];
+    const b = f.uuid && DB.bobines[f.uuid];
+    if (b && cleAms(b.machineId, b.slot) !== cle) { delete DB.ams[cle]; change = true; }
+  });
+
+  if (change) save();
+  evts.forEach(e => {
+    if (typeof toast !== 'function') return;
+    const ref = spoolById(e.refId);
+    if (e.quoi === 'sortie' && ref) {
+      toast(spoolLabel(ref) + ' sortie du stock (' + (ref.sealed || 0) + ' en réserve)', 'ok');
+    } else if (e.quoi === 'a_rattacher') {
+      toast('Nouvelle bobine sur ' + e.machine + ' : à rattacher au stock');
+    }
+  });
+  return evts;
+}
+
+function bobinesARattacher() {
+  return Object.values(DB.bobines || {}).filter(b => b.origine === 'a_rattacher');
+}
+
+/* Nathan dit de quelle référence vient la bobine. La réserve se décompte, et
+   le lien est retenu : la prochaine bobine du même produit et de la même
+   couleur se rattachera seule. */
+function rattacherBobine(uuid, refId) {
+  const b = (DB.bobines || {})[uuid];
+  const ref = spoolById(refId);
+  if (!b || !ref) return false;
+  ref.sealed = Math.max(0, (ref.sealed || 0) - 1);
+  b.refId = ref.id;
+  b.origine = 'stock';
+  DB.settings.liensBambu = DB.settings.liensBambu || {};
+  DB.settings.liensBambu[cleLienBambu(b)] = ref.id;
+  const f = amsFiche(b.machineId, b.slot);
+  if (f) f.refId = ref.id;
+  save();
+  return true;
+}
+
+/* « Elle ne vient pas du stock » : offerte, entamée ailleurs. On la suit
+   quand même, sans rien décompter. */
+function bobineHorsStock(uuid) {
+  const b = (DB.bobines || {})[uuid];
+  if (!b) return;
+  b.origine = 'hors_stock';
+  save();
 }
 
 /* Ce que les machines portent d'une référence donnée : le stock doit le

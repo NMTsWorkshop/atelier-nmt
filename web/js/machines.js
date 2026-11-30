@@ -470,8 +470,12 @@ function reglerBobine(machineId, slot) {
 
   sheet(
     '<h2>' + esc(ou) + '</h2>' +
-    '<div class="sub">La machine dit ce qu\'elle a, pas ce qu\'il en reste. ' +
-      'Renseigne-le une fois : ensuite chaque impression le diminue toute seule.</div>' +
+    (f.uuid
+      ? '<div class="sub">Bobine Bambu : le niveau vient de sa puce, lu par l\'AMS, et ' +
+          'se met à jour seul. Ce que tu saisis ici sera remplacé à la prochaine ' +
+          'lecture.</div>'
+      : '<div class="sub">La machine dit ce qu\'elle a, pas ce qu\'il en reste. ' +
+          'Renseigne-le une fois : ensuite chaque impression le diminue toute seule.</div>') +
 
     '<label class="field"><span>Grammes restants</span>' +
       '<input type="number" name="restant" inputmode="numeric" min="0" placeholder="1000" value="' +
