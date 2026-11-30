@@ -98,5 +98,12 @@ dire(S.direDuree(60) === '1 heure' && S.direDuree(61) === '1 heure 1' && S.direD
 dire(S.direFichier('Bob/Armure_Halo-casque.v2.gcode.3mf') === 'Armure Halo casque v2', 'un nom de fichier se dit',
      S.direFichier('Bob/Armure_Halo-casque.v2.gcode.3mf'));
 
+console.log('\n--- la session ---');
+dire(!S.garderOuvert({ requestEnvelope: { session: { new: true } } }),
+     'une question d\'une traite ferme la session');
+dire(S.garderOuvert({ requestEnvelope: { session: { new: false } } }),
+     'après « ouvre mon atelier », elle reste ouverte');
+dire(!S.garderOuvert({ requestEnvelope: {} }), 'sans session (routine), elle se ferme');
+
 console.log('\n' + (rates ? rates + ' raté(s) sur ' + faits : 'Tout est passé (' + faits + ' vérifications).'));
 process.exit(rates ? 1 : 0);

@@ -282,10 +282,22 @@ const Question = {
     } else {
       texte = repondre(Alexa.getIntentName(h.requestEnvelope), r.releve, nomDit(h));
     }
-    return h.responseBuilder.speak(texte)
-      .reprompt('Autre chose ?').withShouldEndSession(false).getResponse();
+    return garderOuvert(h)
+      ? h.responseBuilder.speak(texte).reprompt('Autre chose ?')
+          .withShouldEndSession(false).getResponse()
+      : h.responseBuilder.speak(texte).withShouldEndSession(true).getResponse();
   }
 };
+
+// « Alexa, demande à mon atelier quand finit la prochaine », ou une routine :
+// la question arrive d'une traite, elle ouvre la session. On répond et on se
+// tait — sinon l'Echo garde le micro ouvert sur « Autre chose ? ».
+// Si on a d'abord dit « ouvre mon atelier », la session existait déjà : on
+// reste là pour la question suivante.
+function garderOuvert(h) {
+  const session = h.requestEnvelope.session;
+  return !!(session && session.new === false);
+}
 
 const Aide = {
   canHandle: h => Alexa.getRequestType(h.requestEnvelope) === 'IntentRequest' &&
@@ -318,4 +330,4 @@ if (Alexa) {
 }
 
 exports.interne = { releveDepuis, repondre, trouver, normaliser, direHeure, direDuree,
-                    direFichier, deballer };
+                    direFichier, deballer, garderOuvert };

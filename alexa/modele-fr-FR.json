@@ -26,7 +26,12 @@
             "quelle est la prochaine machine à finir",
             "laquelle finit en premier",
             "quelle impression finit en premier",
-            "quand est-ce que la prochaine machine termine"
+            "quand est-ce que la prochaine machine termine",
+            "quelle est la prochaine machine qui termine",
+            "quelle est la prochaine machine qui finit",
+            "c'est quoi la prochaine machine qui termine",
+            "la prochaine machine qui termine",
+            "qui finit en premier"
           ],
           "slots": []
         },
