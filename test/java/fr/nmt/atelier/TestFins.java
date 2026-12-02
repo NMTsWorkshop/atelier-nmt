@@ -67,6 +67,33 @@ public class TestFins {
         verifie("une phase vide compte comme pas de lecture",
                 Fins.delaiAvantDeSonner("", 20) == 0, "");
 
+        // --- l'age du releve compte ---
+        long maintenant = 1796232000000L;
+        verifie("la fin se compte depuis l'heure de la lecture, pas depuis maintenant",
+                Fins.finPrevue(maintenant - 14 * m, 30, maintenant) == maintenant + 16 * m, "");
+        verifie("une lecture sans heure compte depuis maintenant",
+                Fins.finPrevue(0, 30, maintenant) == maintenant + 30 * m, "");
+        verifie("une lecture datee du futur aussi",
+                Fins.finPrevue(maintenant + 5 * m, 30, maintenant) == maintenant + 30 * m, "");
+        d = Fins.delaiAvantDeSonner("printing", 12, maintenant - 10 * m, maintenant);
+        verifie("un releve de dix minutes qui dit douze minutes veut dire deux",
+                d == 2 * m, String.valueOf(d));
+        d = Fins.delaiAvantDeSonner("printing", 12, maintenant - 11 * m, maintenant);
+        verifie("et jamais moins de deux minutes", d == Fins.REPOS_MIN, String.valueOf(d));
+        verifie("une machine finie sonne quel que soit l'age du releve",
+                Fins.delaiAvantDeSonner("finished", 0, maintenant - 10 * m, maintenant) == 0, "");
+
+        // --- la meme panne, lue sur place ou relayee par le Pi ---
+        verifie("le code seul et le texte du Pi sont la meme panne",
+                Fins.memeErreur("Panne 0700_2000_0002_0001",
+                        "Le filament de l'AMS A est epuise. (0700_2000_0002_0001)"), "");
+        verifie("print_error aussi, ecrit avec ou sans tiret bas",
+                Fins.memeErreur("Erreur d'impression 0700801A", "Bobine vide (0700_801A)"), "");
+        verifie("deux pannes differentes restent differentes",
+                !Fins.memeErreur("Panne 0700_2000_0002_0001", "Panne 0300_0D00_0001_0001"), "");
+        verifie("une premiere panne n'est la meme que rien",
+                !Fins.memeErreur("Panne 0700_2000_0002_0001", ""), "");
+
         System.out.println();
         System.out.println("==============================");
         if (ratees == 0) {

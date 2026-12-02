@@ -94,7 +94,9 @@ public class AlarmReceiver extends BroadcastReceiver {
 
         JSONObject st = lu[0];
         long dans = Fins.delaiAvantDeSonner(st == null ? null : st.optString("state", ""),
-                                            st == null ? -1 : st.optLong("remaining", -1));
+                                            st == null ? -1 : st.optLong("remaining", -1),
+                                            st == null ? 0 : st.optLong("at", 0),
+                                            System.currentTimeMillis());
         if (dans <= 0) return false;
 
         Timers.schedule(app, id, title, text, System.currentTimeMillis() + dans,

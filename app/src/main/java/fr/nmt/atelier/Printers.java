@@ -450,7 +450,8 @@ public class Printers {
         }
 
         long erreur = p.optLong("print_error", 0);
-        if (erreur != 0) return String.format("Erreur d'impression %08X", erreur);
+        /* 0300400C : « la tâche a été annulée », quelqu'un a appuyé sur stop */
+        if (erreur != 0 && erreur != 0x0300400CL) return String.format("Erreur d'impression %08X", erreur);
         return null;
     }
 

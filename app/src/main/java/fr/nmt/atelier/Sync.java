@@ -200,15 +200,25 @@ public class Sync {
            quarts d'heure jusqu'à ce qu'on s'en occupe. */
         String erreur = now.optString("erreur", "");
         String avant = prev == null ? "" : prev.optString("erreur", "");
-        if (erreur.length() > 0 && !erreur.equals(avant)) {
+        /* La même panne arrive sous deux habits : lue sur place, l'app n'a
+           que le code ; relayée par le Pi, elle a son texte en clair. On
+           compare le code, sinon chaque alternance resonnerait. */
+        if (erreur.length() > 0 && !Fins.memeErreur(erreur, avant)) {
             Notifier.show(c, "e-" + id, name + " — " + erreur,
                     file.length() > 0 ? file : "Touche pour voir la machine.");
         }
 
-        if ("printing".equals(is)) {
+        /* Une pause n'est pas une fin. Avant, « paused » tombait dans la
+           branche d'en dessous et sonnait « impression terminée » à chaque
+           filament épuisé, pendant que la machine attendait. */
+        if ("printing".equals(is) || "paused".equals(is)) {
             long remaining = now.optLong("remaining", -1);
             if (remaining >= 0) {
-                long endAt = System.currentTimeMillis() + remaining * 60000L;
+                /* Depuis l'heure où la machine a été lue, pas depuis
+                   maintenant : un relevé du Pi a jusqu'à un quart d'heure,
+                   et la fin glissait d'autant. */
+                long endAt = Fins.finPrevue(now.optLong("at", 0), remaining,
+                        System.currentTimeMillis());
                 long known = prev == null ? 0 : prev.optLong("endAt", 0);
                 /* on ne replanifie que si l'estimation a bougé d'au moins
                    deux minutes : inutile de harceler AlarmManager */
@@ -229,7 +239,7 @@ public class Sync {
 
         /* la machine n'imprime plus : si elle imprimait au tour précédent,
            c'est maintenant qu'il faut prévenir */
-        if ("printing".equals(was)) {
+        if ("printing".equals(was) || "paused".equals(was)) {
             Timers.cancel(c, alarmId);
             if ("failed".equals(is)) {
                 Notifier.show(c, alarmId, name + " — impression interrompue",

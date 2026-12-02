@@ -226,6 +226,48 @@ coup. Chaque ordre Bambu ouvre une session MQTT, et une P1S n'en accepte
 qu'un petit nombre à la fois : quatre connexions simultanées et elle
 décroche.
 
+## Les erreurs des machines
+
+Le relais lit, à chaque relevé, ce que les Bambu signalent : les alertes
+HMS (`hms`) et le code d'arrêt (`print_error`) — ce que Bambu Handy
+transforme en notification. Les libellés viennent de la table officielle de
+Bambu, en français, téléchargée une fois par semaine dans
+`gcodes/.bambu-erreurs.json` ; sans elle, le code s'affiche et se cherche sur
+wiki.bambulab.com.
+
+**Le journal, un fichier par machine** : `gcodes/erreurs/<machine>.txt`,
+donc visible depuis le partage réseau (`\\<pi>\gcodes\erreurs`). Une ligne
+par événement :
+
+    2026-12-02 08:39:34  PAUSE  paused, « 1064_plate_2 », 40 %, couche 120/400, buse 220°, plateau 55°, bobine 3
+    2026-12-02 08:39:34  APPARUE   0700_2000_0002_0001  [grave]  Le filament de l'AMS A … (texte Bambu)  |  …
+    2026-12-02 08:56:33  DISPARUE  0700_2000_0002_0001  après 17 min
+    2026-12-02 08:56:33  REPRISE  printing, …
+    2026-12-02 09:10:00  INJOIGNABLE  pas de réponse de 10.1.3.25
+    2026-12-02 18:29:25  DE RETOUR  après 9 h 19 sans réponse
+
+**Les alertes, tout de suite** : chaque fin, chaque échec et chaque nouvelle
+erreur part aussi, à l'instant où le relais la voit, sur le canal ntfy
+`<sujet>-alertes`, en vraie notification. L'app de l'atelier ne relit
+l'atelier qu'au quart d'heure ; l'app **ntfy** (Play Store) abonnée à ce
+canal sonne dans la minute, comme Bambu Handy. `"alertes": false` dans
+`relais.json` les coupe ; `"alertes": "autre-canal"` change de canal.
+
+## Lancer sur une Bambu depuis la bibliothèque
+
+Le relais lit dans le `.3mf` quels filaments le plateau demande, regarde ce
+qui est chargé dans la machine, et choisit la bobine : même matière, puis
+même profil Bambu, puis couleur la plus proche. Si la matière n'est chargée
+nulle part, il ne lance pas et le dit. Les H2 reçoivent en plus la table
+`ams_mapping2` et le md5 du plateau, sans lesquels elles écartent l'ordre
+en silence. Une machine qui imprime déjà n'est pas relancée.
+
+Si la machine ne démarre pas sans rien répondre, c'est presque toujours le
+**mode développeur** : les firmwares récents refusent les ordres
+d'impression venus du réseau local tant qu'il n'est pas activé (écran :
+Réglages → Réseau → Mode LAN uniquement → Mode développeur). En mode LAN
+uniquement, Bambu Handy et le cloud ne voient plus la machine.
+
 ## L'Echo de la chambre annonce les fins
 
 Quand une machine termine (ou s'arrête en erreur), l'Echo de la chambre le

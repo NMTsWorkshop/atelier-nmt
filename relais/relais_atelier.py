@@ -43,6 +43,7 @@ import urllib.request
 import biblio as bibliotheque
 import commerce
 import entretien
+import erreurs as erreurs_bambu
 try:
     import annonces       # l'Echo de la chambre ; sans lui, le relais tourne quand même
 except ImportError:
@@ -336,14 +337,18 @@ def lire_bambu(m, duree=15):
             elif type_:
                 c = str(t.get("tray_color") or "")
                 b = {"slot": str(idx), "type": type_,
-                     "color": "#" + c[:6] if len(c) >= 6 else ""}
+                     "color": "#" + c[:6] if len(c) >= 6 else "",
+                     # l'indice que la machine attend dans ams_mapping :
+                     # quatre emplacements par AMS, et un AMS-HT (id 128
+                     # et plus) n'en a qu'un, qui porte son propre numéro
+                     "tray": num if num >= 128 else num * 4 + idx}
                 b.update(puce_bambu(t))
                 bobines.append(b)
     ext = p.get("vt_tray") or {}
     if ext.get("tray_type"):
         c = str(ext.get("tray_color") or "")
         bobines.append({"slot": "ext", "type": ext["tray_type"],
-                        "color": "#" + c[:6] if len(c) >= 6 else ""})
+                        "color": "#" + c[:6] if len(c) >= 6 else "", "tray": 254})
 
     fichier = p.get("subtask_name") or p.get("gcode_file") or ""
 
@@ -371,7 +376,18 @@ def lire_bambu(m, duree=15):
     if reste_min > 0 and 0 <= avance <= 90:
         prevu["minutes"] = int(round(reste_min * 100.0 / (100 - avance)))
 
+    # Les ennuis de la machine, ceux que Bambu Handy notifie. Un message
+    # partiel n'en parle pas : None, et le relevé garde ceux d'avant.
+    erreurs = erreurs_bambu.decoder(p)
+    if erreurs is None and partiel is not None and complet is not None:
+        erreurs = erreurs_bambu.decoder(partiel)
+    for champ in ("print_error", "mc_print_error_code", "print_type"):
+        if p.get(champ) not in (None, "", 0, "0"):
+            brut[champ] = p.get(champ)
+
     return {"ok": True, "kind": "bambu", "state": normalise(p.get("gcode_state")),
+            "erreurs": erreurs,
+            "erreur": erreurs_bambu.principale(erreurs) if erreurs is not None else None,
             "brut": brut, "prevu": prevu, "slot": slot_actif,
             "file": fichier, "percent": int(p.get("mc_percent", -1)),
             "remaining": int(p.get("mc_remaining_time", -1)),
@@ -418,6 +434,14 @@ def relever(machines):
         etat["ms"] = int((time.time() - debut) * 1000)
 
         if etat.get("ok"):
+            if etat.get("kind") == "bambu" and etat.get("erreurs") is None:
+                # rien appris sur les erreurs à ce tour : on garde celles
+                # du tour d'avant plutôt que de les effacer
+                garde = DERNIERS.get(cle) or {}
+                etat["erreurs"] = garde.get("erreurs")
+                etat["erreur"] = garde.get("erreur") or ""
+            if etat.get("erreur") is None:
+                etat["erreur"] = ""
             DERNIERS[cle] = etat
         else:
             # Une lecture ratée ne doit pas effacer la précédente : une
@@ -582,7 +606,7 @@ def publier(sujet, etats, envois=None):
     # limite un message à quelques kilo-octets, ils n'y vont pas. « prevu »
     # non plus : il ne sert qu'ici, à reconnaître le plateau qui tourne.
     legers = dict((k, dict((c, v) for c, v in e.items()
-                           if c not in ("brut", "prevu", "slot")))
+                           if c not in ("brut", "prevu", "slot", "erreurs")))
                   for k, e in etats.items())
     # les envois en cours voyagent avec le relevé : c'est le seul message
     # que le relais publie de toute façon chaque minute, et une barre de
@@ -617,6 +641,38 @@ def publier(sujet, etats, envois=None):
     req.add_header("Priority", "min")  # pas de notification, juste du stockage
     with urllib.request.urlopen(req, timeout=15) as r:
         return r.status
+
+
+# Les alertes : une vraie notification, tout de suite, sur un canal à part.
+#
+# Le relevé part en priorité « min » pour ne réveiller personne, et l'app ne
+# le relit qu'au quart d'heure : une panne à 14 h 02 se voyait à 14 h 15.
+# Les fins et les erreurs partent donc aussi, à l'instant où le relais les
+# voit, sur <sujet>-alertes. L'app ntfy abonnée à ce canal sonne comme
+# Bambu Handy. Quelques messages par jour : le quota tient.
+def _duree_dite(minutes):
+    m = int(minutes or 0)
+    return "en %d h %02d" % (m // 60, m % 60) if m >= 60 else "en %d min" % m
+
+
+def sujet_alertes(c):
+    return str(c.get("alertes") or (c.get("sujet", "") + "-alertes"))
+
+
+def alerter(c, titre, texte, urgent=False, etiquette="printer"):
+    if c.get("alertes") is False or not c.get("sujet"):
+        return False
+    if time.time() < PUBLICATION["muet_jusqu_a"]:
+        return False
+    req = urllib.request.Request(SERVEUR + urllib.parse.quote(sujet_alertes(c)),
+                                 data=texte.encode("utf-8"), method="POST")
+    # ntfy lit les en-têtes en latin-1 : un titre accentué passe par la
+    # forme encodée qu'il sait décoder
+    req.add_header("Title", "=?UTF-8?B?%s?=" % base64.b64encode(titre.encode("utf-8")).decode())
+    req.add_header("Priority", "high" if urgent else "default")
+    req.add_header("Tags", etiquette)
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return r.status == 200
 
 
 def charger_reglages():
@@ -656,6 +712,11 @@ def demarrer_api(c, machines):
               % e, file=sys.stderr, flush=True)
         contexte = None
     return biblio, contexte
+
+
+# La table des libellés d'erreurs Bambu est relue chaque jour ; elle ne se
+# retélécharge que si elle a plus d'une semaine.
+TABLE_ERREURS = {"at": 0}
 
 
 # La boutique n'est prévenue qu'une fois par heure : un délai de
@@ -736,6 +797,15 @@ def main():
     # au démarrage on regarde deux heures en arrière, pour reprendre un ordre
     # publié pendant que le Pi redémarrait ; ensuite une fenêtre glissante
     derniers_ordres = "2h"
+    # les erreurs des machines : la table des libellés se télécharge en
+    # fond, et chaque erreur s'écrit dans erreurs/<machine>.txt
+    def dire(m):
+        print("%s — %s" % (time.strftime("%H:%M:%S"), m), flush=True)
+    erreurs_bambu.charger_en_fond(biblio.racine, journal=dire)
+    TABLE_ERREURS["at"] = time.time()
+    carnet = erreurs_bambu.Journal(biblio.racine)
+    print("Erreurs des machines écrites dans %s" % carnet.dossier, flush=True)
+
     chambre = None
     if annonces is not None:
         chambre = annonces.Annonces(c.get("alexa"),
@@ -747,11 +817,41 @@ def main():
         etats = relever(machines)
         if contexte is not None:
             contexte.etats = etats
+        try:
+            for ligne in carnet.noter(etats):
+                print("%s — erreurs : %s" % (time.strftime("%H:%M:%S"), ligne[20:]),
+                      flush=True)
+            for nom, er, e in erreurs_bambu.a_notifier(carnet.nouvelles):
+                try:
+                    alerter(c, "%s — %s" % (nom, "en pause" if e.get("state") == "paused"
+                                            else er.get("gravite") or "alerte"),
+                            erreurs_bambu.phrase(er) + (("\n" + e["file"]) if e.get("file") else ""),
+                            urgent=er.get("niveau", 3) <= 2, etiquette="warning")
+                except Exception as x:
+                    print("%s — alerte non envoyée : %s" % (time.strftime("%H:%M:%S"), x),
+                          file=sys.stderr, flush=True)
+        except Exception as e:
+            print("%s — journal des erreurs impossible : %s"
+                  % (time.strftime("%H:%M:%S"), e), file=sys.stderr, flush=True)
+        if time.time() - TABLE_ERREURS["at"] > 24 * 3600:
+            TABLE_ERREURS["at"] = time.time()
+            erreurs_bambu.charger_en_fond(biblio.racine, journal=dire)
         lignes = bibliotheque.suivre(biblio, etats)
         for ligne in lignes:
             print("%s — %s : %s %s en %d min"
                   % (time.strftime("%H:%M:%S"), ligne["machine"], ligne["etat"],
                      ligne["fichier"], ligne["minutes"]), flush=True)
+            if ligne["etat"] in ("fini", "échec"):
+                try:
+                    alerter(c, "%s — %s" % (ligne["machine"],
+                                            "impression terminée" if ligne["etat"] == "fini"
+                                            else "impression en échec"),
+                            "%s\n%s" % (ligne["fichier"], _duree_dite(ligne["minutes"])),
+                            urgent=ligne["etat"] != "fini",
+                            etiquette="white_check_mark" if ligne["etat"] == "fini" else "x")
+                except Exception as x:
+                    print("%s — alerte non envoyée : %s" % (time.strftime("%H:%M:%S"), x),
+                          file=sys.stderr, flush=True)
         # --- l'Echo de la chambre : dit maintenant, ou au réveil -----
         if chambre is not None:
             try:

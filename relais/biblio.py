@@ -888,27 +888,215 @@ def _mqtt_dialogue(machine, charge, ecoute=4.0):
     return dits
 
 
-def lancer_bambu(machine, nom, plateau=1, verifier=None):
+def est_h2(machine):
+    """Les H2 (H2S, H2D, H2C) attendent leur ordre d'impression sous une
+    autre forme que les P1 : une seconde table des bobines, « ams_mapping2 »,
+    et la bobine extérieure numérotée 254. Sans elle, l'ordre est écarté
+    sans un mot. On les reconnaît à leur famille ou à leur numéro de série."""
+    if str(machine.get("famille") or "").lower().startswith("h2"):
+        return True
+    serie = str(machine.get("serie") or "").upper()
+    return any(serie.startswith(p) for p in ("093", "094", "31B", "239"))
+
+
+FILAMENT_3MF = re.compile(r"<filament\b([^>]*)/?>", re.I)
+ATTRIBUT = re.compile(r'(\w+)="([^"]*)"')
+
+
+def filaments_plateau(chemin, idx):
+    """Les filaments qu'un plateau d'un .3mf utilise, d'après le trancheur :
+    [{id, type, color, idx}], id commençant à 1 — c'est la position dans
+    ams_mapping. Liste vide quand le fichier ne le dit pas."""
+    if not str(chemin or "").lower().endswith(".3mf"):
+        return []
+    try:
+        with zipfile.ZipFile(chemin) as z:
+            nom = next((n for n in z.namelist()
+                        if n.lower().endswith("slice_info.config")), None)
+            if not nom:
+                return []
+            xml = z.read(nom).decode("utf-8", "replace")
+    except Exception:
+        return []
+    for bloc in re.findall(r"<plate\b.*?</plate>", xml, re.S):
+        m = re.search(r'key="index"\s+value="(\d+)"', bloc)
+        if not m or int(m.group(1)) != int(idx):
+            continue
+        out = []
+        for attrs in FILAMENT_3MF.findall(bloc):
+            a = dict(ATTRIBUT.findall(attrs))
+            try:
+                fid = int(a.get("id") or 0)
+            except ValueError:
+                continue
+            if fid <= 0:
+                continue
+            out.append({"id": fid, "type": str(a.get("type") or "").strip(),
+                        "color": str(a.get("color") or "")[:7].upper(),
+                        "idx": str(a.get("tray_info_idx") or "").strip()})
+        return sorted(out, key=lambda f: f["id"])
+    return []
+
+
+def md5_plateau(chemin, idx):
+    """Le md5 du gcode du plateau, que les H2 vérifient avant d'imprimer."""
+    if not str(chemin or "").lower().endswith(".3mf"):
+        return ""
+    try:
+        with zipfile.ZipFile(chemin) as z:
+            return hashlib.md5(z.read("Metadata/plate_%d.gcode" % int(idx))).hexdigest()
+    except Exception:
+        return ""
+
+
+def _rgb(c):
+    c = str(c or "").lstrip("#")
+    try:
+        return int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
+    except (ValueError, IndexError):
+        return None
+
+
+def _ecart(a, b):
+    ra, rb = _rgb(a), _rgb(b)
+    if ra is None or rb is None:
+        return 500
+    return sum((x - y) ** 2 for x, y in zip(ra, rb)) ** 0.5
+
+
+class BobineManquante(ValueError):
+    pass
+
+
+def correspondance(filaments, bobines, h2=False):
+    """Quelle bobine chargée pour chaque filament du plateau.
+
+    Même matière d'abord, puis le même profil Bambu (GFA01…), puis la
+    couleur la plus proche ; une bobine n'est prise deux fois que s'il n'y a
+    pas d'autre choix. Renvoie (ams_mapping, explication) ; lève
+    BobineManquante quand une matière n'est chargée nulle part, plutôt que
+    de lancer un PETG avec du PLA.
+
+    ams_mapping a une case par filament du projet : l'indice absolu de la
+    bobine (4 par AMS), 254 pour la bobine extérieure, -1 pour un filament
+    que ce plateau n'utilise pas."""
+    chargees = [b for b in (bobines or [])
+                if b.get("tray") is not None and b.get("type") not in (None, "", "?")]
+    longueur = max([f["id"] for f in filaments] or [1])
+    mapping = [-1] * longueur
+    prises = []
+    dits = []
+    for f in filaments:
+        matiere = f["type"].upper()
+        memes = [b for b in chargees if str(b["type"]).upper() == matiere]
+        if not memes:
+            memes = [b for b in chargees
+                     if str(b["type"]).upper().split("-")[0] == matiere.split("-")[0]]
+        if not memes:
+            charge = ", ".join("%s %s" % (b["type"], b.get("color") or "")
+                               for b in chargees) or "rien"
+            raise BobineManquante(
+                "le plateau demande du %s %s et la machine n'en a pas de chargé "
+                "(chargé : %s)" % (f["type"] or "?", f["color"], charge))
+
+        def note(b):
+            return ((1 if b["tray"] in prises else 0),
+                    (0 if f["idx"] and b.get("idx") == f["idx"] else 1),
+                    _ecart(f["color"], b.get("color")))
+        choix = sorted(memes, key=note)[0]
+        prises.append(choix["tray"])
+        mapping[f["id"] - 1] = int(choix["tray"])
+        dits.append("%s %s → %s" % (f["type"], f["color"],
+                                    "extérieure" if choix["tray"] >= 254
+                                    else "AMS emplacement %d" % (int(choix["tray"]) + 1)))
+    return mapping, "; ".join(dits)
+
+
+def mapping2(mapping):
+    """La forme que les H2 demandent en plus : un couple (ams, emplacement)
+    par case, 255/255 pour une case vide."""
+    out = []
+    for v in mapping:
+        v = int(v)
+        if v < 0:
+            out.append({"ams_id": 255, "slot_id": 255})
+        elif v >= 254:
+            out.append({"ams_id": 254, "slot_id": 254})
+        elif v >= 128:
+            out.append({"ams_id": v, "slot_id": 0})
+        else:
+            out.append({"ams_id": v // 4, "slot_id": v % 4})
+    return out
+
+
+MODE_DEVELOPPEUR = (
+    "Sur les firmwares Bambu récents, un ordre d'impression venu du réseau "
+    "local est refusé tant que la machine n'est pas en « mode développeur » "
+    "(écran de la machine : Réglages → Réseau → Mode LAN uniquement, puis "
+    "Mode développeur). Attention : en mode LAN uniquement, Bambu Handy et "
+    "le cloud ne voient plus la machine.")
+
+
+def _refus_autorisation(journal):
+    t = " ".join(journal).lower()
+    return any(m in t for m in ("verify", "verif", "sign", "auth", "0500_0500_0001_0007",
+                                "05000500"))
+
+
+def lancer_bambu(machine, nom, plateau=1, verifier=None, chemin=None, etat=None):
     """Demander à la machine d'imprimer un plateau d'un fichier déjà déposé.
+
+    `chemin`, le fichier tel qu'il est dans la bibliothèque, sert à savoir
+    quels filaments le plateau demande ; `etat`, ce que la machine annonce
+    (relu ici quand il manque), à savoir quelles bobines elle a. Les deux
+    ensemble disent quelle bobine utiliser — avant, on ne savait pas, et
+    l'ordre partait sur la bobine extérieure ou sur l'emplacement 1.
 
     On essaie les formes d'adresse connues l'une après l'autre, en
     vérifiant après chacune : le firmware écarte en silence une commande
-    dont un champ ne lui convient pas, et rien ne dit laquelle il attend.
-    La forme qui marche est renvoyée pour qu'on la retienne."""
+    dont un champ ne lui convient pas. La forme qui marche est renvoyée."""
     reglages = dict(DEFAUTS_LANCEMENT)
     reglages.update(machine.get("lancement") or {})
     idx = max(1, int(plateau or 1))
+    h2 = est_h2(machine)
+    journal = []
 
-    # Sans AMS, la machine attend use_ams faux et la liste [255]. Annoncer
-    # un AMS qu'elle n'a pas fait écarter la commande — et « ams_mapping »
-    # est une liste : une chaîne vide suffisait à la faire refuser.
-    if "use_ams" in reglages:
-        avec_ams = bool(reglages.pop("use_ams"))
-    else:
-        avec_ams = bool(machine.get("ams"))
+    if etat is None and verifier is not None:
+        etat = _etat_machine(machine)
+    etat = etat or {}
+    if str(etat.get("state") or "") in ("printing", "paused"):
+        raise ValueError("%s imprime déjà « %s » — attends qu'elle finisse"
+                         % (machine.get("nom"), etat.get("file") or "?"))
+    bobines = etat.get("ams") or []
+
+    # quelle bobine pour quel filament
     mapping = reglages.pop("ams_mapping", None)
+    force_ams = reglages.pop("use_ams", None)
     if not isinstance(mapping, list):
-        mapping = [0] if avec_ams else [255]
+        filaments = filaments_plateau(chemin, idx) if chemin else []
+        if filaments and bobines:
+            mapping, dit = correspondance(filaments, bobines, h2)
+            journal.append("bobines : " + dit)
+        else:
+            # le fichier ne dit pas ses filaments : la bobine qui est
+            # engagée, sinon la première de l'AMS, sinon l'extérieure
+            ams = [b for b in bobines if b.get("tray") is not None
+                   and int(b["tray"]) < 254 and b.get("type") not in (None, "", "?")]
+            actif = str(etat.get("slot") or "")
+            engagee = next((b for b in ams if actif.isdigit()
+                            and int(b["tray"]) == int(actif)), None)
+            if force_ams is False or (not ams and not machine.get("ams")):
+                mapping = [254]
+            elif engagee or ams:
+                mapping = [int((engagee or ams[0])["tray"])]
+            else:
+                mapping = [0]
+    if force_ams is None:
+        avec_ams = any(0 <= int(v) < 254 for v in mapping)
+    else:
+        avec_ams = bool(force_ams)
+
+    md5 = md5_plateau(chemin, idx) if chemin else ""
 
     # une forme déjà connue pour cette machine passe en premier
     formes = list(URLS_LANCEMENT)
@@ -916,7 +1104,6 @@ def lancer_bambu(machine, nom, plateau=1, verifier=None):
     if prefere:
         formes.sort(key=lambda f: 0 if f[0] == prefere else 1)
 
-    journal = []
     for nom_forme, gabarit in formes:
         ordre = {"print": dict(
             reglages,
@@ -925,9 +1112,11 @@ def lancer_bambu(machine, nom, plateau=1, verifier=None):
             param="Metadata/plate_%d.gcode" % idx,
             subtask_name=os.path.splitext(nom)[0],
             project_id="0", profile_id="0", task_id="0", subtask_id="0",
-            file=nom, md5="",
-            use_ams=avec_ams, ams_mapping=mapping,
+            file=nom, md5=md5,
+            use_ams=avec_ams, ams_mapping=[int(v) for v in mapping],
             url=gabarit % nom)}
+        if h2:
+            ordre["print"]["ams_mapping2"] = mapping2(mapping)
         # « lancement » sert à régler l'impression, pas à décrire l'adresse
         ordre["print"].pop("url_forme", None)
 
@@ -946,6 +1135,8 @@ def lancer_bambu(machine, nom, plateau=1, verifier=None):
         if parti:
             return nom_forme, journal
 
+    if _refus_autorisation(journal) or not any(":" in l and "{" in l for l in journal):
+        journal.append(MODE_DEVELOPPEUR)
     return None, journal
 
 
@@ -1130,7 +1321,10 @@ def pousser_bambu(machine, chemin, nom, lancer, plateau=1, progres=None,
     envoi_fige(ident)
     try:
         forme, journal = lancer_bambu(machine, nom, plateau,
-                                      verifier=lambda: _a_demarre(machine, nom))
+                                      verifier=lambda: _a_demarre(machine, nom),
+                                      chemin=chemin)
+    except BobineManquante as e:
+        raise DeposeSansLancement(str(e))
     except Exception as e:
         # le fichier EST sur la carte : le compter comme un échec ferait
         # renvoyer cent mégas pour rien. Seul le démarrage a raté, et il se
@@ -1353,7 +1547,8 @@ def lancer_seul(biblio, machines, nom_machine, chemin_relatif, plateau=1,
         parti, dit = _a_demarre(machine, nom)
     else:
         forme, journal = lancer_bambu(machine, nom, plateau,
-                                      verifier=lambda: _a_demarre(machine, nom))
+                                      verifier=lambda: _a_demarre(machine, nom),
+                                      chemin=entier)
         parti = bool(forme)
         dit = (" | ".join(journal[-3:]) or "rien du tout") if not parti else forme
     if not parti:

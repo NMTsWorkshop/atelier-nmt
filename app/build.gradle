@@ -10,8 +10,8 @@ android {
         applicationId "fr.nmt.atelier"
         minSdk 26
         targetSdk 34
-        versionCode 49
-        versionName "4.19"
+        versionCode 50
+        versionName "4.20"
     }
 
     // L'interface web vit dans /web à la racine du projet et devient
