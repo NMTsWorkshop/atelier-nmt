@@ -801,7 +801,8 @@ def main():
     # fond, et chaque erreur s'écrit dans erreurs/<machine>.txt
     def dire(m):
         print("%s — %s" % (time.strftime("%H:%M:%S"), m), flush=True)
-    erreurs_bambu.charger_en_fond(biblio.racine, journal=dire)
+    modeles = [m.get("serie") for m in c.get("machines") or [] if m.get("type") == "bambu"]
+    erreurs_bambu.charger_en_fond(biblio.racine, journal=dire, modeles=modeles)
     TABLE_ERREURS["at"] = time.time()
     carnet = erreurs_bambu.Journal(biblio.racine)
     print("Erreurs des machines écrites dans %s" % carnet.dossier, flush=True)
@@ -835,7 +836,7 @@ def main():
                   % (time.strftime("%H:%M:%S"), e), file=sys.stderr, flush=True)
         if time.time() - TABLE_ERREURS["at"] > 24 * 3600:
             TABLE_ERREURS["at"] = time.time()
-            erreurs_bambu.charger_en_fond(biblio.racine, journal=dire)
+            erreurs_bambu.charger_en_fond(biblio.racine, journal=dire, modeles=modeles)
         lignes = bibliotheque.suivre(biblio, etats)
         for ligne in lignes:
             print("%s — %s : %s %s en %d min"

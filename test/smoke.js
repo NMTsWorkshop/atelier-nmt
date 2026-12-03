@@ -475,7 +475,7 @@ const errors = [];
       const vrai = window.NMT.biblioMark;
       window.NMT.biblioMark = (c, p, f, m, id) => { window.__mark = [c, p, f]; vrai(c, p, f, m, id); };
     });
-    await page.click('.sheet .plateau:nth-of-type(2) .btn.primary');
+    await page.click('.sheet .plateau:nth-of-type(2) .btn >> text=Fait');
     await page.waitForTimeout(400);
     vu = await page.evaluate(() => window.__mark);
     if (!vu) throw new Error('rien envoyé au relais');
@@ -484,17 +484,43 @@ const errors = [];
     await page.waitForTimeout(150);
   });
 
-  await step('à distance, l\'envoi passe par le relais', async () => {
-    await page.evaluate(() => { BIB.canal = true; render(); });
-    await page.waitForTimeout(200);
-    const note = await page.textContent('#view .note');
-    if (!/relais/.test(note)) throw new Error('bandeau absent : ' + note);
+  await step('Lancer ouvre la liste des machines, libres d\'abord', async () => {
+    const vu = await page.evaluate(() => {
+      /* deux P1S à soi, pour ne dépendre ni du parc ni de ses états */
+      window.__avant = DB.machines.slice();
+      const fab = (id, name, host) => ({ id, name, model: 'Bambu Lab P1S', status: 'idle',
+        timer: null, job: null, printer: { kind: 'bambu', host, code: 'x', famille: 'p1s' } });
+      const a = fab('tA', 'Occupee', '10.9.9.1'), b = fab('tB', 'Libre', '10.9.9.2');
+      DB.machines = DB.machines.filter(m => Biblio.famille(m) !== 'p1s').concat([a, b]);
+      PSTATES[a.id] = { ok: true, state: 'printing', at: Date.now(), remaining: 95 };
+      PSTATES[b.id] = { ok: true, state: 'idle', at: Date.now() };
+      BIB.canal = true;
+      biblioChoisirMachine('p1s/1045 Mando/casque_jetpack.gcode.3mf', 2);
+      const cartes = [...document.querySelectorAll('.sheet .card')].map(c =>
+        ({ t: c.textContent, clic: c.classList.contains('click') }));
+      return { noms: [a.name, b.name], cartes, sub: document.querySelector('.sheet .sub').textContent,
+               note: (document.querySelector('.sheet .note') || {}).textContent || '' };
+    });
+    if (vu.cartes.length !== 2) throw new Error('deux P1S attendues : ' + JSON.stringify(vu.cartes));
+    if (vu.cartes[0].t.indexOf(vu.noms[1]) < 0 || !vu.cartes[0].clic)
+      throw new Error('la libre en premier, cliquable : ' + JSON.stringify(vu.cartes));
+    if (vu.cartes[1].clic || !/libre \d\d:\d\d|libre demain/.test(vu.cartes[1].t))
+      throw new Error('l\'occupée grisée, avec l\'heure où elle se libère : ' + vu.cartes[1].t);
+    if (!/2 h 01 → fin (demain )?\d\d:\d\d/.test(vu.sub))
+      throw new Error('durée et heure de fin si on lance maintenant : ' + vu.sub);
+    if (!/relais/.test(vu.note)) throw new Error('le relais n\'est pas mentionné : ' + vu.note);
+    await page.screenshot({ path: OUT + '/biblio-lancer.png' });
+    await page.evaluate(() => { closeSheet(); BIB.canal = false; render(); });
+    /* les deux P1S restent pour l'envoi d'un plateau, plus bas */
+    await page.waitForTimeout(150);
+  });
+
+  await step('plus de Déposer dans la fiche', async () => {
     await page.click('#view [data-bib*="casque_jetpack"]');
     await page.waitForTimeout(300);
     const txt = await page.textContent('.sheet');
-    if (!/Déposer/.test(txt)) throw new Error('le bouton Déposer doit rester là');
-    if (!/c'est le relais qui enverra/i.test(txt)) throw new Error('explication absente');
-    await page.evaluate(() => { closeSheet(); BIB.canal = false; render(); });
+    if (/Déposer|Démarrer sans renvoyer/.test(txt)) throw new Error('les anciens boutons sont restés');
+    await page.evaluate(() => closeSheet());
     await page.waitForTimeout(150);
   });
 
@@ -506,8 +532,11 @@ const errors = [];
     if (!/À faire/.test(lignes[1])) throw new Error('plateau 2 pas à faire : ' + lignes[1]);
     if (!/En cours/.test(lignes[2])) throw new Error('plateau 3 pas en cours : ' + lignes[2]);
     if (!/P1S 2/.test(lignes[2])) throw new Error('machine absente : ' + lignes[2]);
-    const boutons = await page.$$eval('.sheet .plateau .btn', e => e.length);
-    if (boutons !== 2) throw new Error('le plateau en cours ne doit pas avoir de bouton, vu ' + boutons);
+    if (!/→ fin/.test(lignes[1])) throw new Error('heure de fin si lancé maintenant : ' + lignes[1]);
+    if (/→ fin/.test(lignes[2])) throw new Error('pas d\'heure « si lancé » pour celui qui tourne');
+    const parLigne = await page.$$eval('.sheet .plateau', e => e.map(x => x.querySelectorAll('.btn').length));
+    if (parLigne.join() !== '1,3,0')
+      throw new Error('Lancer / Lancer+Fait+Raté / rien pendant l\'impression, vu ' + parLigne);
     await page.screenshot({ path: OUT + '/biblio-plateaux.png' });
     await page.evaluate(() => closeSheet());
     await page.waitForTimeout(150);
@@ -558,58 +587,40 @@ const errors = [];
     await page.waitForTimeout(150);
   });
 
-  await step('un fichier déjà déposé se démarre sans le renvoyer', async () => {
+  await step('un fichier déjà déposé se démarre encore sans le renvoyer', async () => {
+    /* plus de bouton pour ça dans la fiche, mais la fonction reste : le
+       relais s'en sert, et un jour un bouton « relancer » peut revenir */
     await page.evaluate(() => { window.__demarre = null; window.__push = null; });
-    await page.click('#view [data-bib*="casque_jetpack"]');
-    await page.waitForTimeout(300);
-    const feuille = await page.textContent('.sheet');
-    if (!/Démarrer sans renvoyer/.test(feuille))
-      throw new Error('pas de geste pour démarrer seul : ' + feuille.slice(0, 200));
-    await page.evaluate(() => biblioLancerSeul('p1s/1045 Mando/casque_jetpack.gcode.3mf', 'P1S 1'));
-    await page.waitForTimeout(250);
-    /* multi-plateaux : il doit demander lequel avant de lancer quoi que ce soit */
-    const titre = await page.textContent('.sheet h2');
-    if (!/Quel plateau/.test(titre)) throw new Error('pas de choix de plateau : ' + titre);
-    await page.click('.sheet .card.click:nth-of-type(2)');
+    await page.evaluate(() => biblioLancerSeul('p1s/1045 Mando/casque_jetpack.gcode.3mf', 'Libre', 2));
     await page.waitForTimeout(400);
     const vu = await page.evaluate(() => window.__demarre);
-    if (!vu) throw new Error('rien demandé au relais');
-    if (vu[3] !== 2) throw new Error('mauvais plateau : ' + JSON.stringify(vu));
-    if (!/^\d+\.\d+\.\d+\.\d+$/.test(vu[2] || ''))
-      throw new Error('adresse absente : ' + JSON.stringify(vu));
-    /* et surtout : aucun fichier n'est reparti */
-    const renvoye = await page.evaluate(() => window.__push);
-    if (renvoye) throw new Error('le fichier a été renvoyé pour rien');
+    if (!vu || vu[3] !== 2) throw new Error('mauvais ordre : ' + JSON.stringify(vu));
+    if (await page.evaluate(() => window.__push)) throw new Error('le fichier a été renvoyé pour rien');
     await page.evaluate(() => closeSheet());
     await page.waitForTimeout(150);
   });
 
-  await step('lancer un multi-plateaux demande lequel', async () => {
+  await step('Lancer un plateau : machine, confirmation, envoi du bon plateau', async () => {
+    await page.evaluate(() => { window.__push = null; });
     await page.click('#view [data-bib*="casque_jetpack"]');
     await page.waitForTimeout(300);
-    const boutons = await page.$$eval('.sheet .btn.primary', e => e.map(x => x.textContent));
-    if (!boutons.includes('Lancer')) throw new Error('pas de bouton Lancer : ' + boutons.join(','));
-    await page.evaluate(() => biblioPousser('p1s/1045 Mando/casque_jetpack.gcode.3mf', 'P1S 1', true));
-    await page.waitForTimeout(300);
+    await page.click('.sheet .plateau:nth-of-type(2) .btn >> text=Lancer');
+    await page.waitForTimeout(250);
     const titre = await page.textContent('.sheet h2');
-    if (!/Quel plateau/.test(titre)) throw new Error('pas de choix de plateau : ' + titre);
-    const choix = await page.$$eval('.sheet .card.click', e => e.length);
-    if (choix !== 3) throw new Error('3 plateaux attendus, ' + choix);
-
-    await page.click('.sheet .card.click:nth-of-type(2)');
+    if (!/Lancer sur/.test(titre)) throw new Error('pas de choix de machine : ' + titre);
+    await page.click('.sheet .card.click');
     await page.waitForTimeout(250);
     const conf = await page.textContent('.sheet');
-    if (!/plateau 2/.test(conf)) throw new Error('le plateau choisi n\'est pas repris : ' + conf);
+    if (!/Libre/.test(conf) || !/plateau 2/.test(conf))
+      throw new Error('la confirmation ne reprend pas machine et plateau : ' + conf);
     await page.click('.sheet .btn.primary');
     await page.waitForTimeout(400);
     const vu = await page.evaluate(() => window.__push);
     if (!vu) throw new Error('rien envoyé');
-    if (vu[3] !== true || vu[4] !== 2) throw new Error('mauvais envoi : ' + JSON.stringify(vu));
-    /* l'adresse accompagne le nom : c'est elle qui fait le lien côté relais
-       quand la machine a été renommée sur le téléphone */
+    if (vu[1] !== 'Libre' || vu[3] !== true || vu[4] !== 2) throw new Error('mauvais envoi : ' + JSON.stringify(vu));
     if (!/^\d+\.\d+\.\d+\.\d+$/.test(vu[2] || ''))
       throw new Error('adresse de la machine absente : ' + JSON.stringify(vu));
-    await page.evaluate(() => closeSheet());
+    await page.evaluate(() => { closeSheet(); DB.machines = window.__avant; });
     await page.waitForTimeout(150);
   });
 

@@ -5,6 +5,7 @@
     python3 machines_regler.py --lister      # liste seulement
     python3 machines_regler.py --parc-bambu  # le passage au parc tout Bambu
     python3 machines_regler.py --parc-alphabet  # six machines, noms d'alphabet radio
+    python3 machines_regler.py --codes       # essaie chaque code LAN, corrige ceux qui sont faux
     python3 machines_regler.py --alexa       # l'Echo qui annonce les fins
 
 Pourquoi un script : relais.json contient la clé Meross et le jeton de la
@@ -137,10 +138,11 @@ def demander(question, defaut=""):
 
 
 def demander_code():
-    """Le code d'accès LAN ne s'affiche pas à la saisie : il ouvre la machine
-    à quiconque est sur le réseau."""
+    """En clair : le code s'affiche en clair sur l'écran de la machine, et
+    une faute de frappe dans une saisie masquée ne se voit pas — c'est ce
+    qui était arrivé à Echo et Foxtrot. --codes vérifie ensuite qu'il passe."""
     try:
-        return getpass.getpass("Code d'accès LAN (masqué) : ").strip()
+        return input("Code d'accès LAN, tel qu'à l'écran : ").strip().replace(" ", "")
     except (EOFError, KeyboardInterrupt):
         return ""
 
@@ -303,6 +305,97 @@ def parc_alphabet(c):
     return True
 
 
+def essayer(m):
+    """Le code marche-t-il vraiment ? On le présente à la machine par ses
+    deux portes : la lecture (MQTT, 8883) et l'envoi de fichiers (FTPS,
+    990), et sur celle-ci on ouvre aussi un canal de données — c'est lui
+    que le pare-feu coupe quand « la connexion s'établit mais les données
+    ne passent pas ». Renvoie (lecture, envoi, donnees), chacun "ok" ou
+    la raison."""
+    sys.path.insert(0, ICI)
+    import relais_atelier
+    import biblio
+    try:
+        relais_atelier.lire_bambu(m, duree=6)
+        lecture = "ok"
+    except Exception as e:
+        lecture = str(e)[:120]
+    envoi = donnees = "pas essayé"
+    ftp = None
+    try:
+        ftp = biblio._ouvrir_bambu(m)
+        envoi = "ok"
+        try:
+            ftp.sock.settimeout(12)
+            ftp.nlst()
+            donnees = "ok"
+        except Exception as e:
+            donnees = "bloquées (%s)" % str(e)[:80]
+    except Exception as e:
+        envoi = str(e)[:160]
+    finally:
+        try:
+            if ftp:
+                ftp.close()
+        except Exception:
+            pass
+    return lecture, envoi, donnees
+
+
+def _code_refuse(texte):
+    t = texte.lower()
+    return "refusé par la machine" in t or "530" in t or "identification" in t
+
+
+def codes(c):
+    """Chaque Bambu, son code essayé pour de vrai. Un code refusé se retape,
+    en clair — il s'affiche en clair sur l'écran de la machine, et une faute
+    de frappe dans une saisie masquée ne se voit pas — puis s'essaie avant
+    d'être gardé."""
+    bambu = [m for m in c.get("machines") or [] if m.get("type") == "bambu"]
+    voulues = [a for a in sys.argv[2:] if not a.startswith("-")]
+    if voulues:
+        bambu = [m for m in bambu if m.get("nom") in voulues]
+    change = False
+    pare_feu = []
+    for m in bambu:
+        print("")
+        print("%s (%s)" % (m.get("nom"), m.get("hote")))
+        for essai in range(3):
+            lecture, envoi, donnees = essayer(m)
+            print("  lecture (8883) : %s" % lecture)
+            print("  envoi   (990)  : %s" % envoi)
+            if envoi == "ok":
+                print("  données        : %s" % donnees)
+            refus = _code_refuse(lecture) or _code_refuse(envoi)
+            if not refus:
+                if donnees.startswith("bloquées") or "timed out" in lecture or "timed out" in envoi:
+                    pare_feu.append(m.get("nom"))
+                break
+            print("  → le code est refusé. Il est sur l'écran de %s : Réglages, Réseau,"
+                  % m.get("nom"))
+            print("    LAN uniquement, ligne « Code d'Accès » (pas besoin d'activer le mode).")
+            neuf = demander("  Code, tel qu'à l'écran (vide = passer)").replace(" ", "")
+            if not neuf:
+                break
+            m["code"] = neuf
+            change = True
+        else:
+            print("  Trois refus : vérifie que l'écran est bien celui de %s (%s)."
+                  % (m.get("nom"), m.get("hote")))
+    if change:
+        ecrire(c)
+        print("")
+        print("Codes enregistrés. Redémarre le relais (pi-6-maj.bat) pour qu'il les prenne.")
+    if pare_feu:
+        print("")
+        print("Code bon, mais le réseau bloque : %s." % ", ".join(pare_feu))
+        print("Le pare-feu doit laisser 10.1.2.60 joindre ces machines sur TOUS les")
+        print("ports TCP : le 990 ouvre la session, mais chaque fichier passe par un")
+        print("autre port, choisi par la machine à chaque transfert.")
+    return change
+
+
 def ajouter(c):
     machines = c.setdefault("machines", [])
 
@@ -420,6 +513,9 @@ def main():
     print("")
     if "--alexa" in sys.argv:
         alexa(c)
+        return 0
+    if "--codes" in sys.argv:
+        codes(c)
         return 0
     if "--parc-alphabet" in sys.argv:
         parc_alphabet(c)

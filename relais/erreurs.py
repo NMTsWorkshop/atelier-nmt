@@ -54,53 +54,70 @@ def _depuis_json(d):
     return out
 
 
-def charger_table(dossier, telecharger=True, journal=None):
-    """Lit la table gardée, et la renouvelle si elle a plus d'une semaine.
-    Ne lève jamais : sans table, on affiche les codes."""
-    chemin = os.path.join(dossier, ".bambu-erreurs.json")
-    brut = None
-    age = None
+def _une_table(dossier, cle, url, telecharger, journal):
+    """Une table, gardée dans le dossier, renouvelée chaque semaine."""
+    chemin = os.path.join(dossier, ".bambu-erreurs%s.json" % ("-" + cle if cle else ""))
+    brut, age = None, None
     try:
         with open(chemin, encoding="utf-8") as f:
             brut = json.load(f)
         age = time.time() - os.path.getmtime(chemin)
     except (OSError, ValueError):
         pass
-
     if telecharger and (brut is None or age is None or age > VALIDITE_TABLE):
-        for langue in ("fr", "en"):
-            try:
-                req = urllib.request.Request(ADRESSE_TABLE % langue,
-                                             headers={"User-Agent": "relais-atelier/1"})
-                with urllib.request.urlopen(req, timeout=30) as r:
-                    neuf = json.loads(r.read().decode("utf-8"))
-                if (neuf.get("data") or {}).get("device_hms"):
-                    brut = neuf
-                    provisoire = chemin + ".tmp"
-                    with open(provisoire, "w", encoding="utf-8") as f:
-                        json.dump(neuf, f, ensure_ascii=False)
-                    os.replace(provisoire, chemin)
-                    break
-            except Exception as e:
-                if journal:
-                    journal("table des erreurs Bambu (%s) non téléchargée : %s"
-                            % (langue, str(e)[:80]))
-    if brut is not None:
-        t = _depuis_json(brut)
-        with _VERROU:
-            _TABLE["hms"] = t["hms"]
-            _TABLE["erreur"] = t["erreur"]
-            _TABLE["at"] = time.time()
-        if journal:
-            journal("table des erreurs Bambu : %d alertes, %d codes"
-                    % (len(t["hms"]), len(t["erreur"])))
-    return len(_TABLE["hms"]) + len(_TABLE["erreur"])
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "relais-atelier/1"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                neuf = json.loads(r.read().decode("utf-8"))
+            if (neuf.get("data") or {}).get("device_hms"):
+                brut = neuf
+                provisoire = chemin + ".tmp"
+                with open(provisoire, "w", encoding="utf-8") as f:
+                    json.dump(neuf, f, ensure_ascii=False)
+                os.replace(provisoire, chemin)
+        except Exception as e:
+            if journal:
+                journal("table des erreurs Bambu %s non téléchargée : %s" % (cle or "", str(e)[:80]))
+    return brut
 
 
-def charger_en_fond(dossier, journal=None):
+def charger_table(dossier, telecharger=True, journal=None, modeles=()):
+    """Les libellés, en français. Bambu en publie une générale et une par
+    modèle, plus complète : celle des P1S connaît le ventilateur de pièce
+    (0300_3100_0001_0001), la générale non. On prend celle de chaque modèle
+    du parc — les trois premiers caractères du numéro de série — puis la
+    générale pour ce qui manque. Ne lève jamais : sans table, on affiche
+    les codes."""
+    tables = []
+    for m in sorted(set(str(x)[:3].upper() for x in modeles if x)):
+        t = _une_table(dossier, m, ADRESSE_TABLE % "fr" + "&d=" + m, telecharger, journal)
+        if t is not None:
+            tables.append(t)
+    t = _une_table(dossier, "", ADRESSE_TABLE % "fr", telecharger, journal)
+    if t is not None:
+        tables.append(t)
+    if not tables:
+        return 0
+    hms, erreur = {}, {}
+    for t in tables:
+        d = _depuis_json(t)
+        for k, v in d["hms"].items():
+            hms.setdefault(k, v)
+        for k, v in d["erreur"].items():
+            erreur.setdefault(k, v)
+    with _VERROU:
+        _TABLE["hms"] = hms
+        _TABLE["erreur"] = erreur
+        _TABLE["at"] = time.time()
+    if journal:
+        journal("table des erreurs Bambu : %d alertes, %d codes" % (len(hms), len(erreur)))
+    return len(hms) + len(erreur)
+
+
+def charger_en_fond(dossier, journal=None, modeles=()):
     """Au démarrage, sans retenir la première relève."""
     def tache():
-        charger_table(dossier, journal=journal)
+        charger_table(dossier, journal=journal, modeles=modeles)
     threading.Thread(target=tache, daemon=True).start()
 
 

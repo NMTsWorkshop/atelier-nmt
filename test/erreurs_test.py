@@ -65,6 +65,13 @@ verifie(n == 2, "la table gardée se relit sans réseau", n)
 verifie(E.decoder({"hms": [{"attr": 0x03001000, "code": 0x00010001}]})[0]["texte"] == "Buse trop chaude.",
         "et ses libellés servent, espaces remis d'aplomb")
 verifie(E.decoder({"print_error": 0x0300400C})[0]["texte"] == "Annulée.", "les codes en minuscules aussi")
+with open(os.path.join(d, ".bambu-erreurs-01P.json"), "w", encoding="utf-8") as f:
+    json.dump({"data": {"device_hms": {"fr": [{"ecode": "0300310000010001",
+               "intro": "La vitesse du ventilateur de pièce est trop lente."}]}}}, f)
+E.charger_table(d, telecharger=False, modeles=["01P00C462500170"])
+verifie("ventilateur" in E.principale(E.decoder({"hms": [{"attr": 0x03003100, "code": 0x00010001}]})),
+        "la table du modèle (P1S) complète la générale")
+verifie(E.decoder({"print_error": 0x0300400C})[0]["texte"] == "Annulée.", "et la générale sert encore")
 E.regler_table(hms={"0700200000020001": "Le filament de l'AMS A emplacement 1 est épuisé."})
 
 print("\n--- le journal ---")

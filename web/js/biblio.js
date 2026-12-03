@@ -256,7 +256,8 @@ function ficheFichier(f) {
   if (f.multi) parts.push(f.plateaux.length + ' plateaux');
   if (f.dossier && !f.commande) parts.push(f.dossier);
   parts.push(fmtOctets(f.taille));
-  if (f.minutes) parts.push(fmtDurShort(f.minutes * 60000));
+  if (f.minutes) parts.push(fmtDurShort(f.minutes * 60000) +
+    (f.reste > 0 && !f.multi ? ' → ' + finSiLance(f.minutes) : ''));
   if (f.faits > 0 && f.dernier) {
     parts.push('dernière le ' + fmtDate(f.dernier) +
       (f.machines.length ? ' · ' + f.machines.join(', ') : ''));
@@ -523,47 +524,13 @@ function ficheFichierSheet(chemin) {
        machines racontaient — sauf qu'un tirage lance depuis l'ecran de la
        machine, ou fait avant que le relais existe, n'etait notable nulle
        part. Les memes gestes que pour un multi-plateaux. */
-    html += '<div class="sec-title">Ou à la main</div><div class="stack">' +
+    html += '<div class="sec-title">À imprimer</div><div class="stack">' +
       ligneplateau(chemin, p) + '</div>';
   }
 
-  /* ---- envoyer ---- */
-  html += '<div class="sec-title">Envoyer sur une machine</div>';
   if (!dest.length) {
-    html += '<div class="card tight"><div class="s">Aucune machine de cette famille dans le parc.</div></div>';
-  } else {
-    html += '<div class="stack">';
-    dest.forEach(m => {
-      const n = JSON.stringify(m.name).replace(/"/g, '&quot;');
-      html += '<div class="card tight"><div class="rowitem"><div class="grow">' +
-        '<div class="t">' + esc(m.name) + '</div>' +
-        '<div class="s">' + esc(m.model || '') + '</div></div>' +
-        '<button class="btn ghost" onclick="biblioPousser(' + cle + ',' + n + ',false)">Déposer</button>' +
-        '<button class="btn primary" onclick="biblioPousser(' + cle + ',' + n + ',true)">Lancer</button>' +
-        '</div>' +
-        /* le fichier est déjà sur la machine et l'impression n'est pas
-           partie : réappuyer sur le bouton ne doit pas repousser cent
-           mégas */
-        '<div class="rowitem"><div class="grow"><div class="s">déjà déposé ?</div></div>' +
-        '<button class="btn ghost" onclick="biblioLancerSeul(' + cle + ',' + n + ')">' +
-          'Démarrer sans renvoyer</button></div>' +
-        '</div>';
-    });
-    html += '</div>';
-    if (BIB.canal) {
-      html += '<div class="note">C\'est le relais qui enverra le fichier : il l\'a déjà, et il est ' +
-        'sur le réseau des machines. Compte une minute avant qu\'il s\'y mette.</div>';
-    }
-    if (f.multi) {
-      html += '<div class="note">Le fichier part entier, ses plateaux avec. Lancer te demandera ' +
-        'lequel imprimer ; ensuite tu le coches ici, la machine ne dit pas encore lequel ' +
-        'elle a fait.</div>';
-    }
-    if (dest.some(m => m.printer.kind === 'bambu')) {
-      html += '<div class="note">Sur les Bambu, la commande de lancement n\'est pas documentée : ' +
-        'si un réglage ne lui plaît pas, la machine l\'ignore sans rien dire. Le fichier reste ' +
-        'alors sur sa carte et se lance depuis son écran.</div>';
-    }
+    html += '<div class="note">Aucune machine de cette famille dans le parc : ' +
+      'rien à lancer d\'ici.</div>';
   }
 
   sheet(html, () => { if (f.multi && !BIB.canal) chargerApercus(f); });
@@ -573,7 +540,8 @@ function ligneplateau(chemin, p) {
   const cle = JSON.stringify(chemin).replace(/"/g, '&quot;');
   const e = ETATS_PLATEAU[p.etat] || ETATS_PLATEAU.attente;
   const infos = [];
-  if (p.minutes) infos.push(fmtDurShort(p.minutes * 60000));
+  if (p.minutes) infos.push(fmtDurShort(p.minutes * 60000) +
+    (p.etat !== 'encours' ? ' → ' + finSiLance(p.minutes) : ''));
   if (p.grammes) infos.push(p.grammes + ' g');
   if (p.exemplaires > 1) infos.push(p.faits + ' sur ' + p.exemplaires);
   if (p.etat === 'encours' && p.machine_en_cours) infos.push('sur ' + p.machine_en_cours);
@@ -581,16 +549,18 @@ function ligneplateau(chemin, p) {
 
   /* pendant l'impression on ne propose rien : le relais conclura tout seul,
      et un geste de trop ne ferait qu'embrouiller le compte */
+  const lancer = '<button class="btn primary" onclick="biblioChoisirMachine(' + cle + ',' +
+    p.idx + ')">Lancer</button>';
   let action = '';
   if (p.etat === 'encours') action = '';
-  else if (p.etat === 'fait') action = p.manuel > 0
+  else if (p.etat === 'fait') action = lancer + (p.manuel > 0
     ? '<button class="btn ghost" onclick="biblioMarquer(' + cle + ',' + p.idx + ',false)">Annuler</button>'
-    : '';
-  else if (p.etat === 'refaire') action =
-    '<button class="btn primary" onclick="biblioMarquer(' + cle + ',' + p.idx + ',true)">Fait</button>' +
+    : '');
+  else if (p.etat === 'refaire') action = lancer +
+    '<button class="btn ghost" onclick="biblioMarquer(' + cle + ',' + p.idx + ',true)">Fait</button>' +
     '<button class="btn ghost" onclick="biblioRefaire(' + cle + ',' + p.idx + ',false)">Plus à refaire</button>';
-  else action =
-    '<button class="btn primary" onclick="biblioMarquer(' + cle + ',' + p.idx + ',true)">Fait</button>' +
+  else action = lancer +
+    '<button class="btn ghost" onclick="biblioMarquer(' + cle + ',' + p.idx + ',true)">Fait</button>' +
     '<button class="btn ghost" onclick="biblioRefaire(' + cle + ',' + p.idx + ',true)">Raté</button>';
 
   return '<div class="card tight plateau' + (p.etat === 'fait' ? ' fini' : '') +
@@ -749,6 +719,75 @@ function biblioRattacher(chemin) {
         }).catch(e => toast(e.message || 'refusé', 'bad'));
       };
     });
+}
+
+/* « Si je le lance maintenant, ça finit quand ? » — pour choisir entre deux
+   plateaux, celui qui tombera à une heure où quelqu'un est là. */
+function finSiLance(minutes) {
+  return 'fin ' + fmtDayClock(Date.now() + minutes * 60000);
+}
+
+/* Une machine peut-elle prendre un travail tout de suite ? Libre veut dire
+   lue récemment et ni en train d'imprimer, ni en pause, ni en préparation. */
+const OCCUPEE = ['printing', 'paused', 'preparing', 'prepare', 'running'];
+
+function disponibilite(m) {
+  const s = Printers.state(m.id);
+  if (!s) return { libre: false, ordre: 3, mot: Printers.error(m.id) || 'ne répond pas' };
+  if (Printers.stale(m.id)) return { libre: false, ordre: 3, mot: 'pas relue récemment' };
+  if (OCCUPEE.indexOf(String(s.state || '').toLowerCase()) >= 0) {
+    const fin = Printers.endAt(m.id);
+    return { libre: false, ordre: 2, fin: fin,
+             mot: (s.state === 'paused' ? 'en pause' : 'imprime') +
+                  (fin ? ', libre ' + fmtDayClock(fin) : '') };
+  }
+  const panne = Printers.panne(m.id);
+  if (panne) return { libre: true, ordre: 1, mot: 'libre, mais signale : ' + panne };
+  return { libre: true, ordre: 0,
+           mot: s.state === 'finished' ? 'libre — plateau vidé ?' : 'libre' };
+}
+
+function biblioChoisirMachine(chemin, plateau) {
+  const f = fichierDe(chemin);
+  if (!f) return;
+  const p = (f.plateaux || []).find(x => x.idx === plateau) || f.plateaux[0] || {};
+  const minutes = p.minutes || (!f.multi ? f.minutes : 0);
+  const machines = Biblio.destinataires(f.famille)
+    .map(m => ({ m: m, d: disponibilite(m) }))
+    .sort((a, b) => a.d.ordre - b.d.ordre || (a.d.fin || 0) - (b.d.fin || 0) ||
+                    a.m.name.localeCompare(b.m.name));
+  const cle = JSON.stringify(chemin).replace(/"/g, '&quot;');
+
+  let html = '<h2>Lancer sur…</h2>' +
+    '<div class="sub">' + esc(nomCourt(f.nom)) + (f.multi ? ', plateau ' + p.idx : '') +
+    (minutes ? ' · ' + fmtDurShort(minutes * 60000) + ' → ' + finSiLance(minutes) : '') +
+    '</div>';
+  if (!machines.length) {
+    html += '<div class="card tight"><div class="s">Aucune machine ' +
+      esc(familleLabel(f.famille)) + ' dans le parc.</div></div>';
+    sheet(html);
+    return;
+  }
+  html += '<div class="stack">' + machines.map(x => {
+    const n = JSON.stringify(x.m.name).replace(/"/g, '&quot;');
+    /* une machine occupée reste dans la liste, grisée, avec l'heure où
+       elle se libère : c'est souvent ce qu'on veut savoir */
+    return '<div class="card tight' + (x.d.libre ? ' click' : '') + '"' +
+      (x.d.libre ? ' onclick="biblioPousser(' + cle + ',' + n + ',true,' + (p.idx || 1) + ')"'
+                 : ' style="opacity:.55"') + '>' +
+      '<div class="rowitem"><div class="grow">' +
+        '<div class="t">' + esc(x.m.name) + '</div>' +
+        '<div class="s">' + esc(x.d.mot) + '</div>' +
+      '</div>' + badge(x.d.libre ? 'ok' : (x.d.ordre === 2 ? 'warn' : 'bad'),
+                       x.d.libre ? 'Lancer' : (x.d.ordre === 2 ? 'Occupée' : 'Muette')) +
+      '</div></div>';
+  }).join('') + '</div>';
+  if (BIB.canal) {
+    html += '<div class="note">Le relais envoie le fichier et lance l\'impression : ' +
+      'compte une minute avant qu\'il s\'y mette. Il choisit la bobine d\'après les ' +
+      'filaments du plateau, et refuse si la matière n\'est pas chargée.</div>';
+  }
+  sheet(html);
 }
 
 /* Un fichier à plusieurs plateaux ne dit pas lequel lancer : on demande,

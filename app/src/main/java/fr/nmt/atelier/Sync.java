@@ -82,7 +82,10 @@ public class Sync {
             });
         }
 
-        ExecutorService pool = Executors.newFixedThreadPool(Math.min(4, jobs.size()));
+        /* une machine par fil : hors de l'atelier, chacune attend son délai
+           de connexion, et à quatre fils pour six machines les deux dernières
+           n'avaient pas le temps de passer avant la fin du budget */
+        ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, jobs.size()));
         for (Runnable r : jobs) pool.execute(r);
         pool.shutdown();
         try {
@@ -111,7 +114,18 @@ public class Sync {
         for (int i = 0; i < conf.length(); i++) {
             JSONObject one = conf.optJSONObject(i);
             JSONObject st = results[i];
-            if (one == null || st == null) continue;
+            if (one == null) continue;
+            /* pas de réponse dans le temps imparti : c'est une machine muette
+               comme une autre, le relais a peut-être son relevé. Avant, elle
+               était sautée, et hors du wifi de l'atelier elle disparaissait. */
+            if (st == null) {
+                st = new JSONObject();
+                try {
+                    st.put("ok", false);
+                    st.put("error", "pas de réponse à temps");
+                } catch (Exception ignored) {
+                }
+            }
             String id = one.optString("machineId", "m" + i);
             String name = one.optString("name", "Machine");
 

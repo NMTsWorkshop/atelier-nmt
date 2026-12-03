@@ -140,14 +140,12 @@
                 "value": "Alpha",
                 "synonyms": [
                   "alfa",
-                  "alpha",
                   "l'alpha",
                   "la alpha",
                   "p1s un",
                   "p1s 1",
                   "p un s un",
-                  "première p1s",
-                  "la p1s"
+                  "première p1s"
                 ]
               }
             },
@@ -156,7 +154,6 @@
               "name": {
                 "value": "Bravo",
                 "synonyms": [
-                  "bravo",
                   "la bravo",
                   "p1s deux",
                   "p1s 2",
@@ -172,7 +169,6 @@
               "name": {
                 "value": "Charlie",
                 "synonyms": [
-                  "charlie",
                   "charly",
                   "charli",
                   "la charlie",
@@ -188,7 +184,6 @@
               "name": {
                 "value": "Delta",
                 "synonyms": [
-                  "delta",
                   "la delta",
                   "h2s deux",
                   "h2s 2",
@@ -204,7 +199,6 @@
                 "value": "Echo",
                 "synonyms": [
                   "écho",
-                  "echo",
                   "l'écho",
                   "l'echo",
                   "h2s trois",
@@ -219,7 +213,6 @@
               "name": {
                 "value": "Foxtrot",
                 "synonyms": [
-                  "foxtrot",
                   "fox trot",
                   "foxtrotte",
                   "la foxtrot",
