@@ -54,7 +54,7 @@ const errors = [];
       if (!localStorage.getItem('nmt_atelier_v1')) {
         localStorage.setItem('nmt_atelier_v1', JSON.stringify({
           machines: [], spools: [], orders: [], weights: {}, ams: {},
-          settings: { parcSeeded: 1, parcVersion: 3 }
+          settings: { parcSeeded: 1, parcVersion: 4 }
         }));
       }
     } catch (e) {}
@@ -1188,7 +1188,7 @@ const errors = [];
       DB.machines = [{ id: 'seul', name: 'La seule', status: 'idle', timer: null,
                        job: null, printer: { kind: 'moonraker', host: '9.9.9.9' } }];
       DB.settings.parcSeeded = 1;
-      DB.settings.parcVersion = 3;          /* a déjà tout vu */
+      DB.settings.parcVersion = 4;          /* a déjà tout vu */
       seedParc();
       const apres = DB.machines.map(m => m.name);
       DB.machines = avant.machines;
@@ -1212,7 +1212,7 @@ const errors = [];
       DB.settings = avant.settings;
       return apres;
     });
-    if (vu.indexOf('H2S 1') < 0 || vu.indexOf('H2S 2') < 0)
+    if (['Charlie', 'Delta', 'Echo', 'Foxtrot'].some(n => vu.indexOf(n) < 0))
       throw new Error('les H2S ne sont pas arrivées : ' + JSON.stringify(vu));
     if (vu.indexOf('K2 Plus 1') >= 0)
       throw new Error('les anciennes sont revenues : ' + JSON.stringify(vu));
@@ -1260,7 +1260,7 @@ const errors = [];
     const noms = vu.machines.map(m => m.name);
     if (noms.some(n => /K2/.test(n)))
       throw new Error('une K2 est restée : ' + JSON.stringify(noms));
-    if (vu.version !== 3) throw new Error('version non posée : ' + vu.version);
+    if (vu.version !== 4) throw new Error('version non posée : ' + vu.version);
   });
 
   await step('et leurs bobines ne restent pas comptées dans le stock', async () => {
@@ -1279,22 +1279,22 @@ const errors = [];
     if (!h) throw new Error('la H2S a disparu');
     if (h.p.kind !== 'bambu') throw new Error('toujours en ' + h.p.kind);
     if (h.p.serial !== '0938BJ620800510') throw new Error('série : ' + h.p.serial);
-    if (h.name !== 'H2S 1') throw new Error('nom : ' + h.name);
+    if (h.name !== 'Charlie') throw new Error('nom : ' + h.name);
     if (!/Bambu/.test(h.model)) throw new Error('modèle : ' + h.model);
     if (vu.famille !== 'h2s') throw new Error('famille : ' + vu.famille);
   });
 
   await step('la deuxième H2S arrive, et la P1S garde son code', async () => {
     const vu = await passerEnV3();
-    const h2 = vu.machines.find(m => m.name === 'H2S 2');
+    const h2 = vu.machines.find(m => m.name === 'Delta');
     if (!h2 || h2.p.host !== '10.1.3.25' || h2.p.serial !== '0938DJ640700233')
       throw new Error('H2S 2 absente ou fausse : ' + JSON.stringify(h2));
-    const p = vu.machines.find(m => m.name === 'P1S 1');
+    const p = vu.machines.find(m => m.name === 'Alpha');
     if (!p || p.p.code !== 'secret01') throw new Error('le code de la P1S a été perdu');
-    /* Trois et pas quatre : ce téléphone n'avait pas de P1S 2, et le parc ne
-       ressuscite pas une machine qu'on a retirée. */
-    if (vu.machines.length !== 3)
-      throw new Error('parc attendu de 3 : ' + JSON.stringify(vu.machines.map(m => m.name)));
+    /* Cinq et pas six : ce téléphone n'avait pas de seconde P1S, et le parc
+       ne ressuscite pas une machine qu'on a retirée. */
+    if (vu.machines.length !== 5)
+      throw new Error('parc attendu de 5 : ' + JSON.stringify(vu.machines.map(m => m.name)));
   });
 
   await step('une autre machine reprise sur l\'adresse d\'une K2 reste', async () => {
@@ -1325,8 +1325,36 @@ const errors = [];
       DB.machines = avant.machines; DB.settings = avant.settings;
       return out;
     });
-    if (vu.name !== 'Ma H2S' || vu.serial !== 'AUTRE' || vu.code !== 'abcd1234')
+    /* le nom suit le passage aux noms d'alphabet ; le reste de la fiche
+       corrigée à la main ne bouge pas */
+    if (vu.name !== 'Charlie' || vu.serial !== 'AUTRE' || vu.code !== 'abcd1234')
       throw new Error('fiche écrasée : ' + JSON.stringify(vu));
+  });
+
+  await step('version 4 : six machines aux noms d\'alphabet, codes gardés', async () => {
+    const vu = await page.evaluate(() => {
+      const avant = JSON.parse(JSON.stringify(DB));
+      const B = (id, name, host, code) => ({ id, name, status: 'idle', timer: null, job: null,
+        printer: { kind: 'bambu', host, code } });
+      DB.machines = [B('a', 'P1S', '10.1.3.10', 'c1'), B('b', 'P1C', '10.1.3.11', 'c2'),
+                     B('c', 'H2S 1', '10.1.3.24', 'c3'), B('d', 'H2S 2', '10.1.3.25', '')];
+      DB.settings.parcSeeded = 1; DB.settings.parcVersion = 3;
+      seedParc();
+      const out = DB.machines.map(m => [m.name, m.printer.host, m.printer.code || '',
+                                        m.printer.famille || '', m.id]);
+      DB.machines = avant.machines; DB.settings = avant.settings;
+      return out;
+    });
+    const attendu = [['Alpha', '10.1.3.10', 'c1'], ['Bravo', '10.1.3.11', 'c2'],
+                     ['Charlie', '10.1.3.24', 'c3'], ['Delta', '10.1.3.25', ''],
+                     ['Echo', '10.1.3.29', ''], ['Foxtrot', '10.1.3.30', '']];
+    attendu.forEach(([n, h, c]) => {
+      const m = vu.find(x => x[1] === h);
+      if (!m || m[0] !== n || m[2] !== c) throw new Error(n + ' : ' + JSON.stringify(vu));
+    });
+    if (vu.length !== 6) throw new Error('parc de ' + vu.length);
+    if (vu[0][4] !== 'a') throw new Error('Alpha a changé d\'identifiant : son historique se perdrait');
+    if (vu.find(x => x[0] === 'Echo')[3] !== 'h2s') throw new Error('Echo sans famille h2s');
   });
 
   await step('une H2S saisie sans famille ne reçoit pas les fichiers des P1S', async () => {

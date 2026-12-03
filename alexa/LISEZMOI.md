@@ -11,8 +11,8 @@ l'app lit hors de l'atelier. Il ne parle ni aux machines ni au serveur : rien
 Une fois lancé (« Alexa, ouvre mon atelier »), on enchaîne sans répéter son nom :
 
 - **toutes les machines** : « où en sont les machines », « fais le point »
-- **une machine** : « où en est la H2S 1 », « que fait la P1S 2 »
-- **la fin d'une machine** : « quand finit la H2S 2 »
+- **une machine** : « où en est Charlie », « que fait Bravo »
+- **la fin d'une machine** : « quand finit Delta »
 - **la prochaine** : « quand finit la prochaine machine »
 - **la dernière** : « quand tout sera fini »
 - **les soucis** : « est-ce qu'il y a un problème »

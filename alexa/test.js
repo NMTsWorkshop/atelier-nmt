@@ -17,12 +17,12 @@ const M = (nom, extra) => Object.assign({ ok: true, kind: 'bambu', nom: nom, at:
 const releve = {
   v: 1, at: MAINTENANT,
   machines: {
-    a: M('P1S 1', { state: 'printing', remaining: 42, percent: 81, file: 'Mandalorian_casque_v3.gcode.3mf' }),
-    b: M('P1S 2'),
-    c: M('H2S 1', { state: 'printing', remaining: 190, percent: 12, file: 'plastron.3mf' }),
-    d: M('H2S 2', { state: 'printing', remaining: 600, percent: 3 }),
-    e: M('H2S 3', { ok: false, error: 'injoignable' }),
-    f: M('H2S 4', { state: 'failed', erreur: 'buse bouchée' })
+    a: M('Alpha', { state: 'printing', remaining: 42, percent: 81, file: 'Mandalorian_casque_v3.gcode.3mf' }),
+    b: M('Bravo'),
+    c: M('Charlie', { state: 'printing', remaining: 190, percent: 12, file: 'plastron.3mf' }),
+    d: M('Delta', { state: 'printing', remaining: 600, percent: 3 }),
+    e: M('Echo', { ok: false, error: 'injoignable' }),
+    f: M('Foxtrot', { state: 'failed', erreur: 'buse bouchée' })
   }
 };
 const ligne = c => JSON.stringify({ event: 'message', message: JSON.stringify(c) });
@@ -38,42 +38,44 @@ dire(S.releveDepuis('pas du json\n') === null, 'rien de lisible, pas de relevé 
 console.log('\n--- toutes les machines ---');
 const t = S.repondre('EtatToutesIntent', releve, '', MAINTENANT);
 contient(t, '3 machines impriment', 'le compte de celles qui tournent');
-contient(t, 'P1S 1 finit dans 42 minutes, à 15 heures 42', 'durée et heure de fin');
-contient(t, 'P1S 2 est libre', 'une machine libre');
-contient(t, 'H2S 3 ne répond pas', 'une machine injoignable');
-contient(t, 'H2S 4 est en échec', 'une machine en échec');
-dire(t.indexOf('H2S 1') < t.indexOf('H2S 2') && t.indexOf('H2S 4') < t.indexOf('P1S 1'),
+contient(t, 'Alpha finit dans 42 minutes, à 15 heures 42', 'durée et heure de fin');
+contient(t, 'Bravo est libre', 'une machine libre');
+contient(t, 'Echo ne répond pas', 'une machine injoignable');
+contient(t, 'Foxtrot est en échec', 'une machine en échec');
+dire(t.indexOf('Alpha') < t.indexOf('Charlie') && t.indexOf('Delta') < t.indexOf('Foxtrot'),
      'dans l\'ordre de leur nom, toujours le même', t);
 
 console.log('\n--- la prochaine, et la dernière ---');
 contient(S.repondre('ProchaineFinIntent', releve, '', MAINTENANT),
-         'La prochaine à finir, c\'est P1S 1, dans 42 minutes, à 15 heures 42', 'la prochaine');
+         'La prochaine à finir, c\'est Alpha, dans 42 minutes, à 15 heures 42', 'la prochaine');
 contient(S.repondre('ToutFiniIntent', releve, '', MAINTENANT),
-         'Tout sera fini demain à 1 heure, avec H2S 2 en dernier', 'la dernière, passé minuit');
-const tard = Object.assign({}, releve, { machines: { d: M('H2S 2', { state: 'printing', remaining: 600, at: MAINTENANT + 8 * 3600000 }) } });
+         'Tout sera fini demain à 1 heure, avec Delta en dernier', 'la dernière, passé minuit');
+const tard = Object.assign({}, releve, { machines: { d: M('Delta', { state: 'printing', remaining: 600, at: MAINTENANT + 8 * 3600000 }) } });
 contient(S.repondre('ToutFiniIntent', tard, '', MAINTENANT + 8 * 3600000), 'demain à',
          'une fin le lendemain le dit');
 
 console.log('\n--- une machine précise ---');
-contient(S.repondre('EtatMachineIntent', releve, 'H2S 1', MAINTENANT),
-         'H2S 1 finit dans 3 heures 10, à 18 heures 10. Elle imprime plastron, à 12 pour cent',
+contient(S.repondre('EtatMachineIntent', releve, 'Charlie', MAINTENANT),
+         'Charlie finit dans 3 heures 10, à 18 heures 10. Elle imprime plastron, à 12 pour cent',
          'état détaillé');
-contient(S.repondre('EtatMachineIntent', releve, 'h deux s un', MAINTENANT), 'H2S 1',
-         'dit en toutes lettres');
-contient(S.repondre('FinMachineIntent', releve, 'la p1s 1', MAINTENANT),
-         'P1S 1 finit dans 42 minutes', 'avec « la » devant');
-contient(S.repondre('EtatMachineIntent', releve, 'H2S 4', MAINTENANT), 'buse bouchée',
+contient(S.repondre('EtatMachineIntent', releve, 'h deux s un', MAINTENANT), 'Charlie',
+         'l\'ancien nom, dit en toutes lettres, trouve encore Charlie');
+contient(S.repondre('EtatMachineIntent', releve, "l'Écho", MAINTENANT), 'Echo ne répond pas',
+         '« l\'Écho », avec l\'article et l\'accent');
+contient(S.repondre('EtatMachineIntent', releve, 'P1S 2', MAINTENANT), 'Bravo est libre',
+         'P1S 2, c\'est Bravo');
+contient(S.repondre('FinMachineIntent', releve, 'la Alpha', MAINTENANT),
+         'Alpha finit dans 42 minutes', 'avec « la » devant');
+contient(S.repondre('EtatMachineIntent', releve, 'Foxtrot', MAINTENANT), 'buse bouchée',
          'l\'erreur d\'une machine en échec est dite');
-const deux = S.repondre('EtatMachineIntent', releve, 'p1s', MAINTENANT);
-dire(deux.indexOf('P1S 1') >= 0 && deux.indexOf('P1S 2') >= 0, '« la P1S » quand il y en a deux : les deux', deux);
 contient(S.repondre('EtatMachineIntent', releve, 'K2 Plus', MAINTENANT),
          'Je ne connais pas de machine', 'une machine inconnue est dite comme telle');
 
 console.log('\n--- les problèmes ---');
 const p = S.repondre('ProblemeIntent', releve, '', MAINTENANT);
-dire(p.indexOf('H2S 3') >= 0 && p.indexOf('H2S 4') >= 0 && p.indexOf('P1S 1') < 0,
+dire(p.indexOf('Echo') >= 0 && p.indexOf('Foxtrot') >= 0 && p.indexOf('Alpha') < 0,
      'seules les machines en souci', p);
-const sain = { at: MAINTENANT, machines: { a: M('P1S 1') } };
+const sain = { at: MAINTENANT, machines: { a: M('Alpha') } };
 contient(S.repondre('ProblemeIntent', sain, '', MAINTENANT), 'Aucun problème', 'rien à signaler');
 
 console.log('\n--- l\'honnêteté ---');
@@ -82,10 +84,10 @@ contient(S.repondre('ProchaineFinIntent', ancien, '', MAINTENANT),
          'D\'après le dernier relevé, qui date de 45 minutes', 'un relevé ancien le dit');
 contient(S.repondre('ProchaineFinIntent', null, '', MAINTENANT), 'aucun relevé',
          'pas de relevé : on ne répond pas au hasard');
-const date = { at: MAINTENANT, machines: { a: M('P1S 1', { state: 'printing', remaining: 30, stale: true }) } };
+const date = { at: MAINTENANT, machines: { a: M('Alpha', { state: 'printing', remaining: 30, stale: true }) } };
 contient(S.repondre('ProchaineFinIntent', date, '', MAINTENANT), 'Aucune machine n\'imprime',
          'une lecture datée ne donne pas d\'heure de fin');
-contient(S.repondre('EtatMachineIntent', date, 'P1S 1', MAINTENANT), 'pas été lue récemment',
+contient(S.repondre('EtatMachineIntent', date, 'Alpha', MAINTENANT), 'pas été lue récemment',
          'et elle le dit');
 
 console.log('\n--- la langue ---');

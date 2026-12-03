@@ -4,6 +4,7 @@
     python3 machines_regler.py              # liste, propose d'ajouter ou de retirer
     python3 machines_regler.py --lister      # liste seulement
     python3 machines_regler.py --parc-bambu  # le passage au parc tout Bambu
+    python3 machines_regler.py --parc-alphabet  # six machines, noms d'alphabet radio
     python3 machines_regler.py --alexa       # l'Echo qui annonce les fins
 
 Pourquoi un script : relais.json contient la clé Meross et le jeton de la
@@ -232,6 +233,76 @@ def parc_bambu(c):
     return True
 
 
+# Décembre 2026 : six Bambu, nommées par l'alphabet radio. Le nom suit
+# l'adresse : c'est elle qui dit quelle machine c'est.
+PARC_ALPHABET = [
+    {"nom": "Alpha",   "hote": "10.1.3.10", "serie": "01P09C510800409", "famille": "p1s"},
+    {"nom": "Bravo",   "hote": "10.1.3.11", "serie": "01P00C462500170", "famille": "p1s"},
+    {"nom": "Charlie", "hote": "10.1.3.24", "serie": "0938BJ620800510", "famille": "h2s"},
+    {"nom": "Delta",   "hote": "10.1.3.25", "serie": "0938DJ640700233", "famille": "h2s"},
+    {"nom": "Echo",    "hote": "10.1.3.29", "serie": "0938BJ630100734", "famille": "h2s"},
+    {"nom": "Foxtrot", "hote": "10.1.3.30", "serie": "0938BJ640200183", "famille": "h2s"},
+]
+
+
+def parc_alphabet(c):
+    machines = c.setdefault("machines", [])
+    print("=== Six machines, noms d'alphabet ===")
+    print("")
+    for d in PARC_ALPHABET:
+        deja = next((m for m in machines if m.get("hote") == d["hote"]), None)
+        if deja is None:
+            print("  à ajouter  : %-8s %s" % (d["nom"], d["hote"]))
+        elif deja.get("nom") != d["nom"]:
+            print("  à renommer : %-8s %s  (était %s)" % (d["nom"], d["hote"], deja.get("nom")))
+        else:
+            print("  déjà juste : %-8s %s" % (d["nom"], d["hote"]))
+    print("")
+    if demander("On y va ? (o/N)").lower() not in ("o", "oui", "y"):
+        print("Rien de changé.")
+        return False
+
+    for d in PARC_ALPHABET:
+        deja = next((m for m in machines if m.get("hote") == d["hote"]), None)
+        if deja is not None:
+            deja["nom"] = d["nom"]
+            deja["type"] = "bambu"
+            deja.setdefault("serie", d["serie"])
+            if d["famille"] == "h2s":
+                deja.setdefault("famille", "h2s")
+            if deja.get("code"):
+                continue           # le code saisi reste, on n'y touche pas
+        print("")
+        print("%s (%s) — le code d'accès est sur son écran : Réglages, Réseau,"
+              % (d["nom"], d["hote"]))
+        print("LAN uniquement (pas besoin d'activer le mode).")
+        code = demander_code()
+        if deja is None:
+            deja = {"nom": d["nom"], "type": "bambu", "hote": d["hote"], "serie": d["serie"]}
+            if d["famille"] == "h2s":
+                deja["famille"] = "h2s"
+            machines.append(deja)
+        if code:
+            deja["code"] = code
+        else:
+            print("  Sans code, le relais la verra mais ne pourra pas la lire.")
+
+    # dans l'ordre de l'alphabet, comme dans l'app
+    ordre = {d["hote"]: i for i, d in enumerate(PARC_ALPHABET)}
+    machines.sort(key=lambda m: ordre.get(m.get("hote"), 99))
+    ecrire(c)
+    print("")
+    print("Fait.")
+    lister(c)
+    muettes = [d for d in PARC_ALPHABET if not sonder_port(d["hote"], 8883)]
+    for d in muettes:
+        print("")
+        print("Attention : %s (%s) ne répond pas sur 8883. Le pare-feu doit laisser"
+              % (d["nom"], d["hote"]))
+        print("10.1.2.60 la joindre en TCP, sinon elle restera injoignable.")
+    return True
+
+
 def ajouter(c):
     machines = c.setdefault("machines", [])
 
@@ -349,6 +420,9 @@ def main():
     print("")
     if "--alexa" in sys.argv:
         alexa(c)
+        return 0
+    if "--parc-alphabet" in sys.argv:
+        parc_alphabet(c)
         return 0
     if "--parc-bambu" in sys.argv:
         parc_bambu(c)

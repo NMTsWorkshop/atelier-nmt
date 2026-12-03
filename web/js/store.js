@@ -927,15 +927,21 @@ function fmtRemaining(min) {
    figurent pas ici et se saisissent une fois sur le téléphone. */
 
 const PARC = [
-  { depuis: 1, name: 'P1S 1',     model: 'Bambu Lab P1S',
+  { depuis: 1, name: 'Alpha',     model: 'Bambu Lab P1S',
     printer: { kind: 'bambu', host: '10.1.3.10', serial: '01P09C510800409', code: '' } },
-  { depuis: 1, name: 'P1S 2',     model: 'Bambu Lab P1S',
+  { depuis: 1, name: 'Bravo',     model: 'Bambu Lab P1S',
     printer: { kind: 'bambu', host: '10.1.3.11', serial: '01P00C462500170', code: '' } },
-  { depuis: 2, name: 'H2S 1',     model: 'Bambu Lab H2S',
+  { depuis: 2, name: 'Charlie',   model: 'Bambu Lab H2S',
     printer: { kind: 'bambu', host: '10.1.3.24', serial: '0938BJ620800510', code: '',
                famille: 'h2s' } },
-  { depuis: 3, name: 'H2S 2',     model: 'Bambu Lab H2S Full Laser Combo',
+  { depuis: 3, name: 'Delta',     model: 'Bambu Lab H2S Full Laser Combo',
     printer: { kind: 'bambu', host: '10.1.3.25', serial: '0938DJ640700233', code: '',
+               famille: 'h2s' } },
+  { depuis: 4, name: 'Echo',      model: 'Bambu Lab H2S',
+    printer: { kind: 'bambu', host: '10.1.3.29', serial: '0938BJ630100734', code: '',
+               famille: 'h2s' } },
+  { depuis: 4, name: 'Foxtrot',   model: 'Bambu Lab H2S',
+    printer: { kind: 'bambu', host: '10.1.3.30', serial: '0938BJ640200183', code: '',
                famille: 'h2s' } }
 ];
 
@@ -951,7 +957,16 @@ const PARC_CHANGEMENTS = [
   { depuis: 3, retirer: { host: '10.1.2.59', modele: /k2/i } },
   { depuis: 3, corriger: { host: '10.1.3.24', siKind: 'moonraker',
       name: ['H2S', 'H2S 1'], model: 'Bambu Lab H2S',
-      printer: { kind: 'bambu', serial: '0938BJ620800510', famille: 'h2s' } } }
+      printer: { kind: 'bambu', serial: '0938BJ620800510', famille: 'h2s' } } },
+  /* Version 4 : six machines, et des noms d'alphabet radio. On renomme par
+     l'adresse, quel que soit le nom d'avant (P1S, P1C, H2S 1…) : c'est
+     l'adresse qui dit quelle machine c'est, le relais fait pareil. */
+  { depuis: 4, renommer: { host: '10.1.3.10', name: 'Alpha' } },
+  { depuis: 4, renommer: { host: '10.1.3.11', name: 'Bravo' } },
+  { depuis: 4, renommer: { host: '10.1.3.24', name: 'Charlie' } },
+  { depuis: 4, renommer: { host: '10.1.3.25', name: 'Delta' } },
+  { depuis: 4, renommer: { host: '10.1.3.29', name: 'Echo' } },
+  { depuis: 4, renommer: { host: '10.1.3.30', name: 'Foxtrot' } }
 ];
 
 /* À incrémenter en ajoutant une machine ci-dessus, avec le même numéro sur
@@ -963,7 +978,7 @@ const PARC_CHANGEMENTS = [
    déclenche un passage de plus — mais seulement pour les entrées apparues
    depuis, jamais pour tout le parc. Repasser tout le parc ressusciterait
    une machine supprimée exprès, ce qui est pire que de la ressaisir. */
-const PARC_VERSION = 3;
+const PARC_VERSION = 4;
 
 /* Posé une seule fois. Complète les machines déjà créées plutôt que
    d'en ajouter en double, et ne touche jamais à un code déjà saisi. */
@@ -1030,6 +1045,12 @@ function appliquerChangementsParc(dejaVu) {
         .filter(m => m.printer && m.printer.host === r.host &&
                      r.modele.test((m.model || '') + ' ' + (m.name || '')))
         .forEach(retirerMachine);
+    }
+    if (ch.renommer) {
+      const r = ch.renommer;
+      DB.machines
+        .filter(m => m.printer && m.printer.host === r.host)
+        .forEach(m => { m.name = r.name; });
     }
     if (ch.corriger) {
       const c = ch.corriger;

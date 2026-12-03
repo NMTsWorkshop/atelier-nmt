@@ -66,8 +66,8 @@ def _reglage_heures(c):
 
 
 def _liste(noms):
-    """« La H2S 1, la P1S 2 et la H2S 2 » — une machine, c'est « la »."""
-    noms = ["La " + noms[0]] + ["la " + n for n in noms[1:]]
+    """« Alpha, Charlie et Echo ». Des noms propres : pas d'article —
+    « la Alpha » ne se dit pas."""
     if len(noms) == 1:
         return noms[0]
     return ", ".join(noms[:-1]) + " et " + noms[-1]
@@ -94,7 +94,7 @@ def phrase(attente, rattrapage=False):
         return ""
     texte = " ".join(morceaux)
     if rattrapage:
-        texte = "Pendant la nuit : " + texte[0].lower() + texte[1:]
+        texte = "Pendant la nuit : " + texte
     return texte
 
 

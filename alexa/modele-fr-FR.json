@@ -69,7 +69,11 @@
             "que fait la {machine}",
             "comment va la {machine}",
             "qu'est-ce qu'imprime la {machine}",
-            "la {machine}"
+            "la {machine}",
+            "que fait {machine}",
+            "comment va {machine}",
+            "qu'est-ce qu'imprime {machine}",
+            "{machine}"
           ],
           "slots": [
             {
@@ -87,7 +91,12 @@
             "à quelle heure finit la {machine}",
             "combien de temps reste-t-il sur la {machine}",
             "combien de temps il reste à la {machine}",
-            "quand finit {machine}"
+            "quand finit {machine}",
+            "quand termine {machine}",
+            "quand est-ce que {machine} termine",
+            "à quelle heure finit {machine}",
+            "combien de temps reste-t-il sur {machine}",
+            "combien de temps il reste à {machine}"
           ],
           "slots": [
             {
@@ -126,91 +135,97 @@
           "name": "MACHINE",
           "values": [
             {
-              "id": "P1S_1",
+              "id": "ALPHA",
               "name": {
-                "value": "P1S 1",
+                "value": "Alpha",
                 "synonyms": [
+                  "alfa",
+                  "alpha",
+                  "l'alpha",
+                  "la alpha",
                   "p1s un",
                   "p1s 1",
                   "p un s un",
-                  "p un s 1",
-                  "pé un esse un",
-                  "pé un esse 1",
-                  "première p1s"
+                  "première p1s",
+                  "la p1s"
                 ]
               }
             },
             {
-              "id": "P1S_2",
+              "id": "BRAVO",
               "name": {
-                "value": "P1S 2",
+                "value": "Bravo",
                 "synonyms": [
+                  "bravo",
+                  "la bravo",
                   "p1s deux",
                   "p1s 2",
                   "p un s deux",
-                  "p un s 2",
-                  "pé un esse deux",
-                  "pé un esse 2",
-                  "deuxième p1s"
+                  "deuxième p1s",
+                  "p1c",
+                  "p un c"
                 ]
               }
             },
             {
-              "id": "H2S_1",
+              "id": "CHARLIE",
               "name": {
-                "value": "H2S 1",
+                "value": "Charlie",
                 "synonyms": [
+                  "charlie",
+                  "charly",
+                  "charli",
+                  "la charlie",
                   "h2s un",
                   "h2s 1",
                   "h deux s un",
-                  "h deux s 1",
-                  "ache deux esse un",
-                  "ache deux esse 1",
                   "première h2s"
                 ]
               }
             },
             {
-              "id": "H2S_2",
+              "id": "DELTA",
               "name": {
-                "value": "H2S 2",
+                "value": "Delta",
                 "synonyms": [
+                  "delta",
+                  "la delta",
                   "h2s deux",
                   "h2s 2",
                   "h deux s deux",
-                  "h deux s 2",
-                  "ache deux esse deux",
-                  "ache deux esse 2",
-                  "deuxième h2s"
+                  "deuxième h2s",
+                  "la laser"
                 ]
               }
             },
             {
-              "id": "H2S_3",
+              "id": "ECHO",
               "name": {
-                "value": "H2S 3",
+                "value": "Echo",
                 "synonyms": [
+                  "écho",
+                  "echo",
+                  "l'écho",
+                  "l'echo",
                   "h2s trois",
                   "h2s 3",
                   "h deux s trois",
-                  "h deux s 3",
-                  "ache deux esse trois",
-                  "ache deux esse 3",
                   "troisième h2s"
                 ]
               }
             },
             {
-              "id": "H2S_4",
+              "id": "FOXTROT",
               "name": {
-                "value": "H2S 4",
+                "value": "Foxtrot",
                 "synonyms": [
+                  "foxtrot",
+                  "fox trot",
+                  "foxtrotte",
+                  "la foxtrot",
                   "h2s quatre",
                   "h2s 4",
                   "h deux s quatre",
-                  "h deux s 4",
-                  "ache deux esse quatre",
-                  "ache deux esse 4",
                   "quatrième h2s"
                 ]
               }

@@ -140,7 +140,7 @@ function joindre(liste) {
   return liste.slice(0, -1).join(', ') + ' et ' + liste[liste.length - 1];
 }
 
-/* Les machines dans l'ordre de leur nom : P1S 1, P1S 2, H2S 1… */
+/* Les machines dans l'ordre de leur nom : Alpha, Bravo, Charlie… */
 function machines(releve) {
   return Object.values(releve.machines || {})
     .map(m => Object.assign({ nom: '?' }, m))
@@ -160,14 +160,21 @@ function prefixeFraicheur(releve, maintenant) {
 const CHIFFRES = { un: '1', une: '1', deux: '2', trois: '3', quatre: '4', cinq: '5',
                    six: '6', premiere: '1', deuxieme: '2', troisieme: '3', quatrieme: '4' };
 
+/* Les anciens noms, le temps de s'habituer : « la H2S 1 », c'est Charlie. */
+const ANCIENS = { p1s1: 'alpha', p1s2: 'bravo', p1c: 'bravo', h2s1: 'charlie',
+                  h2s2: 'delta', h2s3: 'echo', h2s4: 'foxtrot' };
+
 function normaliser(t) {
-  return String(t || '').toLowerCase()
+  const mots = String(t || '').toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .split(/[\s\-_.]+/).map(w => CHIFFRES[w] || w).join('')
-    .replace(/^(la|le)/, '')
+    .split(/[\s\-_.'’]+/).filter(Boolean);
+  /* « la Charlie », « l'Echo » : l'article ne fait pas partie du nom */
+  if (mots.length > 1 && ['la', 'le', 'l'].indexOf(mots[0]) >= 0) mots.shift();
+  const n = mots.map(w => CHIFFRES[w] || w).join('')
     .replace(/pe1esse|p1esse|pun?s/g, 'p1s')
     .replace(/ache?2esse|h2esse|hdeuxs|ache2s/g, 'h2s')
     .replace(/[^a-z0-9]/g, '');
+  return ANCIENS[n] || n;
 }
 
 function trouver(releve, dit) {
@@ -227,7 +234,7 @@ function repondre(intention, releve, dit, maintenant) {
     }
     case 'EtatMachineIntent':
     case 'FinMachineIntent': {
-      if (!dit) return 'Quelle machine ? Dis par exemple : où en est la H2S 1.';
+      if (!dit) return 'Quelle machine ? Dis par exemple : où en est Charlie.';
       const vues = trouver(releve, dit);
       if (!vues.length) {
         return 'Je ne connais pas de machine qui s\'appelle ' + dit + '. Celles que je ' +
@@ -245,7 +252,7 @@ function repondre(intention, releve, dit, maintenant) {
 }
 
 const AIDE = 'Tu peux me demander : où en sont les machines, quand finit la prochaine, ' +
-             'quand tout sera fini, où en est la H2S 1, ou s\'il y a un problème.';
+             'quand tout sera fini, où en est Charlie, ou s\'il y a un problème.';
 
 /* ---------- branchement Alexa ---------- */
 

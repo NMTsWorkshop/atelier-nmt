@@ -226,6 +226,24 @@ coup. Chaque ordre Bambu ouvre une session MQTT, et une P1S n'en accepte
 qu'un petit nombre à la fois : quatre connexions simultanées et elle
 décroche.
 
+## Le parc (décembre 2026)
+
+Six Bambu, nommées par l'alphabet radio. Le nom suit l'adresse.
+
+| Nom     | Machine | Adresse   |
+|---------|---------|-----------|
+| Alpha   | P1S     | 10.1.3.10 |
+| Bravo   | P1S     | 10.1.3.11 |
+| Charlie | H2S     | 10.1.3.24 |
+| Delta   | H2S Full Laser Combo | 10.1.3.25 |
+| Echo    | H2S     | 10.1.3.29 |
+| Foxtrot | H2S     | 10.1.3.30 |
+
+`machines_regler.py --parc-alphabet` (ou `pi-25-alphabet.bat` depuis le PC)
+renomme les quatre premières, ajoute Echo et Foxtrot en demandant leur code
+d'accès, et garde les codes déjà saisis. Le pare-feu doit laisser 10.1.2.60
+joindre chacune en TCP.
+
 ## Les erreurs des machines
 
 Le relais lit, à chaque relevé, ce que les Bambu signalent : les alertes
@@ -271,7 +289,7 @@ uniquement, Bambu Handy et le cloud ne voient plus la machine.
 ## L'Echo de la chambre annonce les fins
 
 Quand une machine termine (ou s'arrête en erreur), l'Echo de la chambre le
-dit : « La H2S 1 a terminé. » Une impression qu'on interrompt soi-même
+dit : « Charlie a terminé. » Une impression qu'on interrompt soi-même
 n'est pas annoncée. Les noms de fichiers restent hors de la phrase.
 
 Ça passe par **Voice Monkey**, une skill Alexa tierce : l'API officielle
@@ -293,7 +311,7 @@ Le jeton fait parler cet Echo à quiconque le possède : il reste dans
 **La nuit, la chambre se tait** : de 22 h à 7 h en semaine, de 23 h à 9 h
 le week-end (vendredi et samedi soir ; dimanche soir est un soir de
 semaine). Ce qui finit pendant ce temps est dit d'un coup à l'heure du
-réveil — « Pendant la nuit : la P1S 2 a terminé. » La file est gardée dans
+réveil — « Pendant la nuit : Bravo a terminé. » La file est gardée dans
 `annonces.json`, un redémarrage nocturne du Pi ne la perd pas. Le
 téléphone reçoit toujours sa notification, à toute heure. Les heures se
 changent dans `relais.json` (`"silence": {"semaine": [22, 7], "week-end":
