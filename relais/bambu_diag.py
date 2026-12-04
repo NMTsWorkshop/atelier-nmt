@@ -39,6 +39,16 @@ class FtpImplicite(ftplib.FTP_TLS):
         self._enveloppe = valeur
 
 
+# La version du relais sait reprendre la session TLS sur le canal de
+# données, ce que les Bambu exigent (« 522 session reuse required ») :
+# sans elle, l'étape 7 concluait à tort à un pare-feu.
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from biblio import _FtpImplicite as FtpImplicite  # noqa: F811
+except Exception:
+    pass
+
+
 def contexte(assouplir):
     ctx = ssl.create_default_context()
     ctx.check_hostname = False

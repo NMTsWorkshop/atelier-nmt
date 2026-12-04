@@ -785,6 +785,66 @@ class _FtpImplicite(ftplib.FTP_TLS):
             valeur = self.context.wrap_socket(valeur, server_hostname=None)
         self._enveloppe = valeur
 
+    # Le canal de données. Le serveur FTP des Bambu exige qu'il reprenne la
+    # session TLS du canal de contrôle (« session reuse ») ; ftplib en ouvre
+    # une neuve, et la machine refuse le transfert sans un mot. Vu d'ici,
+    # l'identification passe puis plus rien : ça ressemblait à un pare-feu,
+    # et c'est pourquoi aucun fichier n'arrivait sur les Bambu.
+    def ntransfercmd(self, cmd, rest=None):
+        conn, taille = ftplib.FTP.ntransfercmd(self, cmd, rest)
+        if self._prot_p:
+            session = getattr(self.sock, "session", None)
+            try:
+                conn = self.context.wrap_socket(conn, server_hostname=None, session=session)
+            except Exception:
+                conn.close()
+                raise
+        return conn, taille
+
+    # Fin d'envoi : la fermeture TLS polie (« unwrap ») est attendue par le
+    # serveur — sans elle il répond 426 et jette le fichier — mais on ne
+    # l'attend pas plus de quelques secondes, au cas où la machine ne
+    # répondrait pas : le 226 qui suit dira de toute façon si c'est arrivé.
+    def _fermer_donnees(self, conn):
+        try:
+            conn.settimeout(5)
+            if isinstance(conn, ssl.SSLSocket):
+                conn.unwrap()
+        except Exception:
+            pass
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+    def storbinary(self, cmd, fp, blocksize=8192, callback=None, rest=None):
+        self.voidcmd("TYPE I")
+        conn = self.transfercmd(cmd, rest)
+        try:
+            while True:
+                bloc = fp.read(blocksize)
+                if not bloc:
+                    break
+                conn.sendall(bloc)
+                if callback:
+                    callback(bloc)
+        finally:
+            self._fermer_donnees(conn)
+        return self.voidresp()
+
+    def retrlines(self, cmd, callback=None):
+        if callback is None:
+            callback = ftplib.print_line
+        self.sendcmd("TYPE A")
+        conn = self.transfercmd(cmd)
+        try:
+            with conn.makefile("r", encoding=self.encoding) as fp:
+                for ligne in fp:
+                    callback(ligne.rstrip("\r\n"))
+        finally:
+            self._fermer_donnees(conn)
+        return self.voidresp()
+
 
 # Ce que la commande de lancement Bambu embarque, et qu'aucune
 # documentation officielle ne décrit — tout vient du reverse engineering de
@@ -1182,9 +1242,11 @@ def _dit_bambu(machine, etape, e):
         # signature d'un pare-feu qui laisse le port 990 et bloque le canal
         # de données, que le FTPS lui rend invisible
         "transfert": "la connexion à %s s'établit mais les données ne passent "
-                     "pas — regarde du côté du pare-feu entre le Pi et le "
-                     "réseau des machines (pi-15-bambu.bat le dira). Un "
-                     "fichier incomplet peut rester sur la carte." % nom,
+                     "pas — soit le pare-feu bloque les ports de données "
+                     "(tout le TCP du Pi vers la machine doit passer), soit "
+                     "la machine refuse le canal chiffré. pi-26-codes.bat "
+                     "essaie et dit lequel. Un fichier incomplet peut rester "
+                     "sur la carte." % nom,
     }
     return "%s — %s (%s)" % (pistes.get(etape, "envoi vers %s impossible" % nom),
                              brut[:80], etape)
