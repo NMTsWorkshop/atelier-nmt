@@ -1241,15 +1241,46 @@ def _dit_bambu(machine, etape, e):
         # l'identification est passée mais pas les données : c'est la
         # signature d'un pare-feu qui laisse le port 990 et bloque le canal
         # de données, que le FTPS lui rend invisible
-        "transfert": "la connexion à %s s'établit mais les données ne passent "
-                     "pas — soit le pare-feu bloque les ports de données "
-                     "(tout le TCP du Pi vers la machine doit passer), soit "
-                     "la machine refuse le canal chiffré. pi-26-codes.bat "
-                     "essaie et dit lequel. Un fichier incomplet peut rester "
-                     "sur la carte." % nom,
+        # l'identification est passée mais pas le fichier : on va voir
+        # pourquoi plutôt que d'énumérer les possibles
+        "transfert": "%s : le fichier ne passe pas — %s" % (nom, _sonder_donnees(machine)),
     }
-    return "%s — %s (%s)" % (pistes.get(etape, "envoi vers %s impossible" % nom),
-                             brut[:80], etape)
+    # la cause brute d'abord : c'est elle qui manquait quand le message
+    # était coupé dans l'app
+    return "%s [%s : %s]" % (pistes.get(etape, "envoi vers %s impossible" % nom),
+                             etape, brut[:120])
+
+
+def _sonder_donnees(machine):
+    """Après un transfert raté : le port de données que la machine propose
+    est-il joignable ? Si non, c'est le pare-feu, à coup sûr ; si oui, c'est
+    la machine qui refuse, et le pare-feu n'y est pour rien."""
+    ftp = None
+    try:
+        ftp = _ouvrir_bambu(machine)
+        rep = ftp.sendcmd("PASV")
+        n = [int(x) for x in re.findall(r"\d+", rep.split("(", 1)[-1])[:6]]
+        port = n[4] * 256 + n[5]
+        s = socket.socket()
+        s.settimeout(5)
+        try:
+            s.connect((machine.get("hote"), port))
+        except Exception as e:
+            return ("le port de données %d est bloqué entre le Pi et la machine (%s) : "
+                    "pare-feu, il faut laisser passer tout le TCP du Pi vers elle"
+                    % (port, str(e)[:40]))
+        finally:
+            s.close()
+        return ("le port de données %d est ouvert, c'est la machine qui refuse "
+                "le canal chiffré — pas le pare-feu" % port)
+    except Exception as e:
+        return "vérification impossible (%s)" % str(e)[:60]
+    finally:
+        try:
+            if ftp:
+                ftp.close()
+        except Exception:
+            pass
 
 
 def _ouvrir_bambu(machine):
@@ -2529,7 +2560,7 @@ def _pousser_a_part(biblio, machines, machine, chemin, lancer, plateau=1,
         biblio.noter({"at": int(time.time() * 1000), "machine": machine,
                       "fichier": os.path.basename(chemin), "etat": "annulé",
                       "chemin": chemin, "pourquoi": dit[:200]})
-        accuser(ident, False, dit[:150], arrete=True)
+        accuser(ident, False, dit[:400], arrete=True)
     except Exception as e:
         envoi_termine(ident, False, str(e))
         biblio.noter({"at": int(time.time() * 1000), "machine": machine,
@@ -2537,7 +2568,7 @@ def _pousser_a_part(biblio, machines, machine, chemin, lancer, plateau=1,
                       "chemin": chemin, "pourquoi": str(e)[:200]})
         print("%s — envoi vers %s impossible : %s"
               % (time.strftime("%H:%M:%S"), machine, e), flush=True)
-        accuser(ident, False, str(e)[:150])
+        accuser(ident, False, str(e)[:400])
     oublier_publication()
 
 
@@ -2697,7 +2728,7 @@ def appliquer_ordre(biblio, ordre, jeton, machines=None, vitrine=None):
             accuser(ident, True, "jeton accepté")
             return "test du jeton depuis l'app : accepté"
     except ValueError as e:
-        accuser(ident, False, str(e)[:150])
+        accuser(ident, False, str(e)[:400])
         return "ordre impossible : %s" % e
     return None
 

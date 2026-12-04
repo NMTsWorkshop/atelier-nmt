@@ -175,4 +175,36 @@ try:
 finally:
     B._mqtt_dialogue = vrai
 
+print("\n--- un envoi raté dit si c'est le pare-feu ---")
+import socket as _s
+ecoute = _s.socket(); ecoute.bind(("127.0.0.1", 0)); ecoute.listen(1)
+ouvert = ecoute.getsockname()[1]
+ferme_s = _s.socket(); ferme_s.bind(("127.0.0.1", 0)); ferme = ferme_s.getsockname()[1]; ferme_s.close()
+
+
+class FauxFtp(object):
+    def __init__(self, port):
+        self.port = port
+
+    def sendcmd(self, c):
+        return "227 Entering Passive Mode (127,0,0,1,%d,%d)." % (self.port // 256, self.port % 256)
+
+    def close(self):
+        pass
+
+
+vrai_ouvrir = B._ouvrir_bambu
+try:
+    B._ouvrir_bambu = lambda m: FauxFtp(ferme)
+    dit = B._dit_bambu({"nom": "Foxtrot", "hote": "127.0.0.1"}, "transfert", TimeoutError("timed out"))
+    verifie("bloqué" in dit and "pare-feu" in dit and "timed out" in dit,
+            "port fermé : pare-feu, et la cause brute est gardée", dit)
+    B._ouvrir_bambu = lambda m: FauxFtp(ouvert)
+    dit = B._dit_bambu({"nom": "Foxtrot", "hote": "127.0.0.1"}, "transfert", OSError("522 SSL"))
+    verifie("ouvert" in dit and "pas le pare-feu" in dit and "522" in dit,
+            "port ouvert : c'est la machine", dit)
+finally:
+    B._ouvrir_bambu = vrai_ouvrir
+    ecoute.close()
+
 print("\nTout est passé (%d vérifications)." % faits)
