@@ -203,6 +203,9 @@ try:
     dit = B._dit_bambu({"nom": "Foxtrot", "hote": "127.0.0.1"}, "transfert", OSError("522 SSL"))
     verifie("ouvert" in dit and "pas le pare-feu" in dit and "522" in dit,
             "port ouvert : c'est la machine", dit)
+    dit = B._dit_bambu({"nom": "Charlie", "hote": "127.0.0.1"}, "transfert",
+                       Exception("553 Could not create file."))
+    verifie("clé USB" in dit and "553" in dit, "553 : il manque la clé USB", dit)
 finally:
     B._ouvrir_bambu = vrai_ouvrir
     ecoute.close()

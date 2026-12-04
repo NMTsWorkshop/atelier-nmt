@@ -1245,6 +1245,13 @@ def _dit_bambu(machine, etape, e):
         # pourquoi plutôt que d'énumérer les possibles
         "transfert": "%s : le fichier ne passe pas — %s" % (nom, _sonder_donnees(machine)),
     }
+    # 553 : la machine n'a nulle part où écrire. Sur une H2S, c'est qu'il
+    # n'y a pas de clé USB : sans elle, son FTP est vide et refuse tout,
+    # le stockage interne n'étant pas ouvert au réseau local.
+    if "553" in brut:
+        return ("%s n'a pas de support où recevoir le fichier — branche une clé "
+                "USB (H2S) ou une carte microSD (P1S) dans la machine [%s : %s]"
+                % (nom, etape, brut[:80]))
     # la cause brute d'abord : c'est elle qui manquait quand le message
     # était coupé dans l'app
     return "%s [%s : %s]" % (pistes.get(etape, "envoi vers %s impossible" % nom),
