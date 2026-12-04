@@ -785,6 +785,17 @@ def main():
     unique = "--une-fois" in sys.argv
     machines = c.get("machines") or []
     biblio, contexte = demarrer_api(c, machines)
+    # le « cloud » de l'atelier : chaque fichier de la bibliothèque copié sur
+    # la clé ou la carte de chaque machine de sa famille
+    if c.get("synchro") is not False:
+        try:
+            import synchro
+            synchro.Synchro(biblio.racine, machines,
+                            journal=lambda t: print("%s — %s" % (time.strftime("%H:%M:%S"), t),
+                                                    flush=True)).demarrer()
+            print("Synchro des fichiers vers les machines : active", flush=True)
+        except Exception as e:
+            print("Synchro des fichiers impossible : %s" % e, file=sys.stderr, flush=True)
     commandes = commerce.Commandes(os.path.join(biblio.racine, "commandes.json"))
     vitrine = commerce.Vitrine(os.path.join(biblio.racine, "vitrine.json"))
     sh = c.get("shopify") or {}
@@ -816,6 +827,13 @@ def main():
     while True:
         debut = time.time()
         etats = relever(machines)
+        try:
+            import synchro
+            synchro.OCCUPEES.clear()
+            synchro.OCCUPEES.update(e.get("nom") or k for k, e in etats.items()
+                                    if e.get("state") in ("printing", "paused", "preparing"))
+        except Exception:
+            pass
         if contexte is not None:
             contexte.etats = etats
         try:

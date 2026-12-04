@@ -286,6 +286,36 @@ d'impression venus du réseau local tant qu'il n'est pas activé (écran :
 Réglages → Réseau → Mode LAN uniquement → Mode développeur). En mode LAN
 uniquement, Bambu Handy et le cloud ne voient plus la machine.
 
+## Le « cloud » de l'atelier : chaque fichier sur chaque machine
+
+Depuis 2025, le firmware Bambu refuse l'ordre d'impression venu du réseau
+local (alerte `0500_0500_0001_0007`, « la vérification de la commande MQTT a
+échoué ») sauf en mode développeur, qui coupe Bambu Handy et le cloud. On ne
+lance donc plus les Bambu depuis l'app : on leur **copie** les fichiers, et on
+lance depuis l'écran.
+
+`synchro.py` passe toutes les deux minutes. Chaque fichier de
+`gcodes/<famille>/…` est copié, sous son nom, à la racine de la clé USB (H2S)
+ou de la carte microSD (P1S) de chaque machine de cette famille.
+
+- Une machine qui imprime n'est pas touchée : la copie attend la fin.
+- Un fichier retiré de la bibliothèque est retiré des machines. Le relais
+  ne supprime que ce qu'il a lui-même déposé (noté dans
+  `gcodes/.synchro.json`), jamais le reste de la clé.
+- Un envoi coupé est refait au tour suivant ; un fichier modifié repart.
+- Deux fichiers du même nom dans deux commandes : la machine n'a qu'un
+  dossier, le plus récent gagne et l'app le signale.
+- Sans clé ni carte, la machine répond `553` : l'app affiche « Sans clé ».
+
+Quand une machine imprime un de ces fichiers, elle annonce
+`1064.gcode_plate_5` : le relais y reconnaît le fichier `1064` et le
+plateau 5, le note dans l'historique et coche le plateau (fait, ou à
+refaire si l'impression échoue). Dans l'app, la liste des fichiers dit sur
+quelles machines chacun se trouve, et « Lancer » montre, machine par
+machine, s'il y est déjà.
+
+Pour couper la copie : `"synchro": false` dans `relais.json`.
+
 ## L'Echo de la chambre annonce les fins
 
 Quand une machine termine (ou s'arrête en erreur), l'Echo de la chambre le

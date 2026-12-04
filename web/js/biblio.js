@@ -258,6 +258,8 @@ function ficheFichier(f) {
   parts.push(fmtOctets(f.taille));
   if (f.minutes) parts.push(fmtDurShort(f.minutes * 60000) +
     (f.reste > 0 && !f.multi ? ' → ' + finSiLance(f.minutes) : ''));
+  /* les machines où le relais l'a copié : prêt à lancer depuis l'écran */
+  if ((f.sur || []).length) parts.push('sur ' + f.sur.join(', '));
   if (f.faits > 0 && f.dernier) {
     parts.push('dernière le ' + fmtDate(f.dernier) +
       (f.machines.length ? ' · ' + f.machines.join(', ') : ''));
@@ -747,6 +749,26 @@ function disponibilite(m) {
            mot: s.state === 'finished' ? 'libre — plateau vidé ?' : 'libre' };
 }
 
+/* Où en est la copie d'un fichier sur une machine. « sur » et « synchro »
+   viennent du relais ; un relais plus ancien ne les envoie pas. */
+function copieSur(f, nom) {
+  const bas = s => String(s || '').toLowerCase();
+  if ((f.sur || []).some(m => bas(m) === bas(nom))) {
+    return { ton: 'ok', court: 'Sur la clé', mot: 'le fichier y est' };
+  }
+  const sy = (BIB && BIB.synchro) || {};
+  const cle = Object.keys(sy).find(k => bas(k) === bas(nom));
+  const e = cle ? sy[cle] : null;
+  if (!e) return { ton: 'warn', court: 'Pas encore', mot: 'pas encore copié' };
+  if (e.etat === 'sans_support') return { ton: 'bad', court: 'Sans clé', mot: 'pas de clé USB ni de carte' };
+  if (e.etat === 'plein') return { ton: 'bad', court: 'Pleine', mot: 'le support est plein' };
+  if (e.etat === 'attend') return { ton: 'warn', court: 'Après', mot: 'copié à la fin de l\'impression' };
+  if (e.etat === 'injoignable' || e.etat === 'erreur') {
+    return { ton: 'bad', court: 'Copie ratée', mot: e.dit || 'copie impossible' };
+  }
+  return { ton: 'warn', court: 'Pas encore', mot: 'copié au prochain passage' };
+}
+
 function biblioChoisirMachine(chemin, plateau) {
   const f = fichierDe(chemin);
   if (!f) return;
@@ -770,6 +792,19 @@ function biblioChoisirMachine(chemin, plateau) {
   }
   html += '<div class="stack">' + machines.map(x => {
     const n = JSON.stringify(x.m.name).replace(/"/g, '&quot;');
+    /* Une Bambu refuse l'ordre d'impression venu du réseau (firmware signé,
+       alerte 0500_0500_0001_0007). Le relais copie donc chaque fichier sur
+       sa clé ou sa carte, et on le lance depuis l'écran : ici, on dit
+       seulement s'il y est déjà. */
+    if (x.m.printer && x.m.printer.kind === 'bambu') {
+      const c = copieSur(f, x.m.name);
+      return '<div class="card tight"' + (x.d.libre ? '' : ' style="opacity:.75"') + '>' +
+        '<div class="rowitem"><div class="grow">' +
+          '<div class="t">' + esc(x.m.name) + '</div>' +
+          '<div class="s">' + esc(x.d.mot) + ' · ' + esc(c.mot) + '</div>' +
+        '</div>' + badge(c.ton, c.court) +
+        '</div></div>';
+    }
     /* une machine occupée reste dans la liste, grisée, avec l'heure où
        elle se libère : c'est souvent ce qu'on veut savoir */
     return '<div class="card tight' + (x.d.libre ? ' click' : '') + '"' +
@@ -782,10 +817,15 @@ function biblioChoisirMachine(chemin, plateau) {
                        x.d.libre ? 'Lancer' : (x.d.ordre === 2 ? 'Occupée' : 'Muette')) +
       '</div></div>';
   }).join('') + '</div>';
-  if (BIB.canal) {
-    html += '<div class="note">Le relais envoie le fichier et lance l\'impression : ' +
-      'compte une minute avant qu\'il s\'y mette. Il choisit la bobine d\'après les ' +
-      'filaments du plateau, et refuse si la matière n\'est pas chargée.</div>';
+  if (machines.some(x => x.m.printer && x.m.printer.kind === 'bambu')) {
+    html += '<div class="note">Sur les Bambu, lance-le depuis l\'écran de la machine ' +
+      '(ou Bambu Handy)' + (f.multi ? ', plateau ' + p.idx : '') + ' : le firmware refuse ' +
+      'l\'ordre venu du relais. Le relais reconnaît l\'impression et coche le plateau ' +
+      'à la fin.</div>';
+  }
+  if (BIB.canal && machines.some(x => !(x.m.printer && x.m.printer.kind === 'bambu'))) {
+    html += '<div class="note">Sur les autres, le relais envoie le fichier et lance ' +
+      'l\'impression : compte une minute avant qu\'il s\'y mette.</div>';
   }
   sheet(html);
 }

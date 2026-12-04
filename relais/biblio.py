@@ -439,7 +439,13 @@ class Bibliotheque(object):
         for e in self.historique(limite=100000):
             if e.get("etat") != "fini":
                 continue
-            cle = base_nom(e.get("fichier"))
+            # le chemin dans la bibliothèque quand le relais l'a reconnu ;
+            # sinon le nom annoncé, sans le « _plate_N » qu'ajoute une Bambu
+            # lancée depuis l'écran
+            if e.get("chemin"):
+                cle = base_nom(e["chemin"])
+            else:
+                cle = base_nom(PLATEAU_SUFFIXE.sub("", str(e.get("fichier") or "")))
             if not cle:
                 continue
             c = out.setdefault(cle, {"faits": 0, "dernier": 0, "machines": [], "minutes": 0})
@@ -2306,17 +2312,24 @@ _PUBLIE = {"empreinte": None, "at": 0}
 def resume(index):
     """L'index allégé de ce qui ne sert qu'en local : les chemins internes
     des vignettes et la racine du disque n'ont rien à faire sur Internet."""
+    try:
+        import synchro
+        copies = synchro.pour_publication()
+    except Exception:
+        copies = {"machines": {}, "fichiers": {}}
     fichiers = []
     for f in index.get("fichiers") or []:
         plateaux_legers = []
         for p in f.get("plateaux") or []:
             plateaux_legers.append({k: v for k, v in p.items() if k != "vignette"})
-        fichiers.append(dict(f, plateaux=plateaux_legers))
+        # sur quelles machines le fichier attend, prêt à lancer depuis l'écran
+        fichiers.append(dict(f, plateaux=plateaux_legers,
+                             sur=copies["fichiers"].get(f.get("chemin")) or []))
     with VERROU_ENVOIS:
         accuses = list(ACCUSES[-12:])
     return {"familles": index.get("familles") or [], "fichiers": fichiers,
             "commandes": index.get("commandes") or [],
-            "accuses": accuses}
+            "accuses": accuses, "synchro": copies["machines"]}
 
 
 def lots_biblio(index, at=None):
@@ -2869,6 +2882,28 @@ def _fichier_concordant(biblio, chemins, prevu):
     return trouves[0] if len(trouves) == 1 else (None, None)
 
 
+PLATEAU_SUFFIXE = re.compile(r"_plate_\d+$", re.I)
+
+
+def _chemins_annonces(par_nom, fichier, brut):
+    """Les fichiers de la bibliothèque qui portent le nom annoncé.
+
+    Lancée depuis l'écran, une Bambu n'annonce pas « 1064 » mais
+    « 1064.gcode_plate_5 » (le fichier, puis le plateau) ; et son
+    gcode_file donne parfois le chemin sur la clé. On essaie dans
+    l'ordre : le nom tel quel, sans le plateau, puis le gcode_file."""
+    essais = [fichier, PLATEAU_SUFFIXE.sub("", str(fichier or ""))]
+    for champ in ("gcode_file", "subtask_name"):
+        v = (brut or {}).get(champ)
+        if v:
+            essais += [v, PLATEAU_SUFFIXE.sub("", str(v))]
+    for n in essais:
+        trouve = par_nom.get(base_nom(n))
+        if trouve:
+            return trouve
+    return []
+
+
 def resoudre_plateau(biblio, nom_machine, fichier, brut, prevu=None):
     """(chemin, plateau) du plateau qui tourne, (None, None) si on ne sait pas."""
     attendu = ATTENDU.get(nom_machine)
@@ -2879,7 +2914,7 @@ def resoudre_plateau(biblio, nom_machine, fichier, brut, prevu=None):
             ATTENDU.pop(nom_machine, None)
             return attendu["chemin"], attendu["plateau"]
 
-    chemins = biblio.chemins_par_nom().get(base_nom(fichier)) or []
+    chemins = _chemins_annonces(biblio.chemins_par_nom(), fichier, brut)
     if not chemins:
         return None, None
     if len(chemins) > 1:

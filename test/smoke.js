@@ -502,13 +502,19 @@ const errors = [];
                note: (document.querySelector('.sheet .note') || {}).textContent || '' };
     });
     if (vu.cartes.length !== 2) throw new Error('deux P1S attendues : ' + JSON.stringify(vu.cartes));
-    if (vu.cartes[0].t.indexOf(vu.noms[1]) < 0 || !vu.cartes[0].clic)
-      throw new Error('la libre en premier, cliquable : ' + JSON.stringify(vu.cartes));
-    if (vu.cartes[1].clic || !/libre \d\d:\d\d|libre demain/.test(vu.cartes[1].t))
-      throw new Error('l\'occupée grisée, avec l\'heure où elle se libère : ' + vu.cartes[1].t);
+    if (vu.cartes[0].t.indexOf(vu.noms[1]) < 0)
+      throw new Error('la libre en premier : ' + JSON.stringify(vu.cartes));
+    /* le firmware Bambu refuse l'ordre venu du réseau : rien à cliquer */
+    if (vu.cartes.some(c => c.clic))
+      throw new Error('une Bambu ne se lance plus depuis l\'app : ' + JSON.stringify(vu.cartes));
+    if (!/libre \d\d:\d\d|libre demain/.test(vu.cartes[1].t))
+      throw new Error('l\'occupée, avec l\'heure où elle se libère : ' + vu.cartes[1].t);
+    if (!/Pas encore/.test(vu.cartes[0].t))
+      throw new Error('la copie pas encore faite est dite : ' + vu.cartes[0].t);
     if (!/2 h 01 → fin (demain )?\d\d:\d\d/.test(vu.sub))
       throw new Error('durée et heure de fin si on lance maintenant : ' + vu.sub);
-    if (!/relais/.test(vu.note)) throw new Error('le relais n\'est pas mentionné : ' + vu.note);
+    if (!/écran/.test(vu.note) || !/plateau 2/.test(vu.note))
+      throw new Error('il faut dire de lancer depuis l\'écran, et quel plateau : ' + vu.note);
     await page.screenshot({ path: OUT + '/biblio-lancer.png' });
     await page.evaluate(() => { closeSheet(); BIB.canal = false; render(); });
     /* les deux P1S restent pour l'envoi d'un plateau, plus bas */
@@ -600,27 +606,31 @@ const errors = [];
     await page.waitForTimeout(150);
   });
 
-  await step('Lancer un plateau : machine, confirmation, envoi du bon plateau', async () => {
-    await page.evaluate(() => { window.__push = null; });
+  await step('Lancer un plateau : dit sur quelles machines le fichier attend', async () => {
+    const vu = await page.evaluate(() => {
+      const f = BIB.fichiers.find(x => /casque_jetpack/.test(x.chemin));
+      f.sur = ['Libre'];
+      BIB.synchro = { Occupee: { etat: 'attend', dit: 'en impression' } };
+      render();
+      return null;
+    });
     await page.click('#view [data-bib*="casque_jetpack"]');
     await page.waitForTimeout(300);
+    const fiche = await page.textContent('.sheet');
     await page.click('.sheet .plateau:nth-of-type(2) .btn >> text=Lancer');
     await page.waitForTimeout(250);
     const titre = await page.textContent('.sheet h2');
     if (!/Lancer sur/.test(titre)) throw new Error('pas de choix de machine : ' + titre);
-    await page.click('.sheet .card.click');
-    await page.waitForTimeout(250);
-    const conf = await page.textContent('.sheet');
-    if (!/Libre/.test(conf) || !/plateau 2/.test(conf))
-      throw new Error('la confirmation ne reprend pas machine et plateau : ' + conf);
-    await page.click('.sheet .btn.primary');
-    await page.waitForTimeout(400);
-    const vu = await page.evaluate(() => window.__push);
-    if (!vu) throw new Error('rien envoyé');
-    if (vu[1] !== 'Libre' || vu[3] !== true || vu[4] !== 2) throw new Error('mauvais envoi : ' + JSON.stringify(vu));
-    if (!/^\d+\.\d+\.\d+\.\d+$/.test(vu[2] || ''))
-      throw new Error('adresse de la machine absente : ' + JSON.stringify(vu));
-    await page.evaluate(() => { closeSheet(); DB.machines = window.__avant; });
+    const cartes = await page.$$eval('.sheet .card', e => e.map(x => x.textContent));
+    const libre = cartes.find(t => /Libre/.test(t)) || '';
+    const occ = cartes.find(t => /Occupee/.test(t)) || '';
+    if (!/Sur la clé/.test(libre)) throw new Error('le fichier copié est dit présent : ' + libre);
+    if (!/fin de l.impression/.test(occ)) throw new Error('la copie qui attend est dite : ' + occ);
+    await page.evaluate(() => {
+      const f = BIB.fichiers.find(x => /casque_jetpack/.test(x.chemin));
+      delete f.sur; delete BIB.synchro;
+      closeSheet(); DB.machines = window.__avant; render();
+    });
     await page.waitForTimeout(150);
   });
 

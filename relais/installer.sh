@@ -40,6 +40,7 @@ sudo curl -fsSL "$BASE/commerce.py" -o "$DOSSIER/commerce.py"
 sudo curl -fsSL "$BASE/entretien.py" -o "$DOSSIER/entretien.py"
 sudo curl -fsSL "$BASE/annonces.py" -o "$DOSSIER/annonces.py"
 sudo curl -fsSL "$BASE/erreurs.py" -o "$DOSSIER/erreurs.py"
+sudo curl -fsSL "$BASE/synchro.py" -o "$DOSSIER/synchro.py"
 sudo curl -fsSL "$BASE/bambu_diag.py" -o "$DOSSIER/bambu_diag.py"
 sudo curl -fsSL "$BASE/machines_regler.py" -o "$DOSSIER/machines_regler.py"
 sudo curl -fsSL "$BASE/relais-atelier.service" -o /etc/systemd/system/relais-atelier@.service
