@@ -540,6 +540,46 @@ const errors = [];
     if (!/Z 21,6 mm/.test(vu[3])) throw new Error('affiché dans la ligne du plateau');
   });
 
+  await step('l\'onglet Historique : total, par machine, et la liste', async () => {
+    const vu = await page.evaluate(() => { try { return (() => {
+      const j = d => { const x = new Date(); x.setDate(x.getDate() - d);
+        return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+      const nom0 = DB.machines[0].name, nom1 = DB.machines[1].name;
+      BIB.histo = {
+        jours: {
+          [j(0)]: { [nom0]: { n: 2, ok: 1, ko: 1, min: 300, g: 450 } },
+          [j(10)]: { [nom1]: { n: 1, ok: 1, ko: 0, min: 120, g: 0 } },
+          [j(60)]: { 'Vieille K2': { n: 3, ok: 3, ko: 0, min: 600, g: 0 } }
+        },
+        dernier: { [nom0]: Date.now(), [nom1]: Date.now() - 10 * 86400000, 'Vieille K2': Date.now() - 60 * 86400000 },
+        lignes: [{ m: nom0, f: 'paz.gcode.3mf', e: 'interrompu', fin: Date.now(), min: 200, c: 108, cs: 1032, p: 2 },
+                 { m: nom1, f: 'casque.gcode.3mf', e: 'fini', fin: Date.now() - 10 * 86400000, min: 120 }]
+      };
+      HISTO_PERIODE = '7'; HISTO_MACHINE = '';
+      go('historique');
+      const sept = document.querySelector('#view').textContent;
+      histoPeriode('tout');
+      const tout = document.querySelector('#view').textContent;
+      histoFiltre(nom1);
+      const filtre = [...document.querySelectorAll('#view .card.tight .rowitem .t')].map(e => e.textContent);
+      histoMachine(nom0);
+      const fiche = document.querySelector('.sheet').textContent;
+      closeSheet(); HISTO_MACHINE = ''; HISTO_PERIODE = '30'; delete BIB.histo;
+      return { sept, tout, filtre, fiche, nom0, nom1, sub: document.querySelector('#tb-sub').textContent };
+    })(); } finally { closeSheet(); go('biblio'); } });
+    if (!/Tout l.atelier/.test(vu.sept) || !/2\s*impressions/.test(vu.sept))
+      throw new Error('le total sur 7 jours : ' + vu.sept.slice(0, 300));
+    if (!/Vieille K2/.test(vu.tout) || !/retirée/.test(vu.tout))
+      throw new Error('les machines parties restent, marquées retirées');
+    if (/Vieille K2/.test(vu.sept)) throw new Error('une machine retirée sans rien sur la période ne s\'affiche pas');
+    if (!/6\s*impressions/.test(vu.tout)) throw new Error('depuis le début : 6 impressions');
+    if (!/couche 108\/1032/.test(vu.tout)) throw new Error('une impression interrompue dit sa couche');
+    if (vu.filtre.some(t => /paz/.test(t))) throw new Error('le filtre par machine : ' + vu.filtre);
+    if (!/Depuis le début/.test(vu.fiche) || !/paz/.test(vu.fiche)) throw new Error('le détail d\'une machine');
+    await page.evaluate(() => go('biblio'));
+    await page.waitForTimeout(150);
+  });
+
   await step('plus de Déposer dans la fiche', async () => {
     await page.click('#view [data-bib*="casque_jetpack"]');
     await page.waitForTimeout(300);
@@ -936,12 +976,15 @@ const errors = [];
     await page.evaluate(() => { window.__envois = []; biblioArreterSuivi(); });
   });
 
-  await step('l\'historique de la farm s\'affiche', async () => {
-    await page.click('#tb-actions .tb-btn');
+  await step('l\'historique a son onglet', async () => {
+    await page.click('#tabbar .tab[data-tab=historique]');
     await page.waitForTimeout(400);
-    const n = await page.$$eval('.sheet .rowitem', e => e.length);
-    if (n < 2) throw new Error('historique vide');
-    await page.evaluate(() => closeSheet());
+    const titre = await page.textContent('#tb-title');
+    if (titre !== 'Historique') throw new Error('onglet absent : ' + titre);
+    const vu = await page.textContent('#view');
+    if (!vu.trim()) throw new Error('onglet vide');
+    await page.click('#tabbar .tab[data-tab=biblio]');
+    await page.waitForTimeout(200);
   });
 
   console.log('\n— délai annoncé dans la boutique —');

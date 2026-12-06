@@ -329,6 +329,21 @@ emporte le Pi avec les machines ne fait donc plus rien perdre : au
 redémarrage, le relais retrouve ce qui imprimait, constate que la machine
 est à l'arrêt, et marque le plateau à refaire avec la dernière couche vue.
 
+## L'historique des impressions
+
+L'onglet Historique de l'app montre, pour l'atelier et pour chaque
+machine : le nombre d'impressions, la part réussie, les heures machine et
+le filament (quand le fichier venait de la bibliothèque), sur 7 jours,
+30 jours ou depuis le début ; puis les dernières impressions une à une.
+
+Le relais publie un compte par jour et par machine, et les 120 dernières
+impressions, avec la bibliothèque. Les totaux se font dans l'app : des
+totaux glissants changeraient le message chaque jour et le feraient
+republier pour rien. Les envois de fichier et les calibrations ne comptent
+pas. Les lignes d'avant le changement de noms (« P1S 1 », « P1S 2 »,
+« H2S 1 », « H2S 2 ») sont rangées sous Alpha, Bravo, Charlie et Delta ;
+les K2 Plus gardent leur nom, comme machines retirées.
+
 ## L'Echo de la chambre annonce les fins
 
 Quand une machine termine (ou s'arrête en erreur), l'Echo de la chambre le

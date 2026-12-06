@@ -8,6 +8,7 @@ const VIEWS = {
   machines: renderMachines,
   stock: renderStock,
   biblio: renderBiblio,
+  historique: renderHistorique,
   orders: renderOrders,
   settings: renderSettings
 };

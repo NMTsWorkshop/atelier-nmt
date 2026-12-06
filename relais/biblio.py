@@ -292,7 +292,8 @@ class Bibliotheque(object):
                                                 etat.get(rel) or {}, comptes))
         fichiers.sort(key=lambda f: (f["commande"] or "￿", f["famille"], f["chemin"].lower()))
         return {"racine": self.racine, "familles": self.familles,
-                "fichiers": fichiers, "commandes": self._commandes(fichiers)}
+                "fichiers": fichiers, "commandes": self._commandes(fichiers),
+                "histo": self.bilan()}
 
     def _fiche(self, rel, entier, st, famille, regle, comptes):
         parts = rel.split("/")
@@ -460,6 +461,11 @@ class Bibliotheque(object):
             return []
         lignes.sort(key=lambda e: e.get("fin") or e.get("at") or 0, reverse=True)
         return lignes[:limite]
+
+    def bilan(self, maintenant=None):
+        """L'historique des impressions pour l'onglet de l'app : tout est
+        par machine, avec le total de l'atelier. Voir bilan_historique."""
+        return bilan_historique(self.historique(limite=100000), maintenant)
 
     def comptes(self):
         """Par fichier : combien de fois il est allé au bout, quand pour la
@@ -1872,10 +1878,12 @@ class Service(BaseHTTPRequestHandler):
                 # faut qu'ils voyagent aussi avec celui servi sur place,
                 # sinon l'app à l'atelier ne sait jamais ce qu'est devenu
                 # l'ordre qu'elle a passé
-                with VERROU_ENVOIS:
-                    accuses = list(ACCUSES[-12:])
-                return self._repondre(200, dict(self.ctx.biblio.index(),
-                                                ok=True, accuses=accuses))
+                # même contenu que ce qui part sur le canal (copies sur les
+                # machines, historique…) : sans ça l'app voyait autre chose
+                # à l'atelier qu'en déplacement
+                idx = self.ctx.biblio.index()
+                return self._repondre(200, dict(resume(idx), ok=True,
+                                                racine=idx.get("racine")))
             if route.path == "/vignette":
                 chemin = (params.get("chemin") or [""])[0]
                 idx = int((params.get("plateau") or ["1"])[0])
@@ -2390,6 +2398,82 @@ def vignette(biblio, chemin_relatif, idx):
 # est donc compressé puis découpé, et republié seulement quand il change.
 
 TAILLE_LOT = 3000
+
+
+# ----------------------------------------------------------------------
+# l'historique, par machine
+# ----------------------------------------------------------------------
+#
+# Les machines ont changé de nom en décembre 2026 (alphabet radio). Les
+# lignes plus anciennes portent l'ancien nom : on les range sous le nouveau,
+# sinon Alpha n'aurait d'historique que depuis le 4 décembre. Les K2 Plus
+# sont parties : elles gardent leur nom, comme machines retirées.
+ANCIENS_NOMS = {"P1S 1": "Alpha", "P1S 2": "Bravo", "H2S 1": "Charlie", "H2S 2": "Delta"}
+ISSUES_IMPRESSION = ("fini", "échec", "interrompu")
+GARDE_LIGNES = 120
+CALIBRATION = re.compile(r"^auto_cali|calibration", re.I)
+
+
+def _vide():
+    return {"n": 0, "ok": 0, "ko": 0, "min": 0, "g": 0}
+
+
+def _ajouter(c, e):
+    c["n"] += 1
+    if e.get("etat") == "fini":
+        c["ok"] += 1
+    else:
+        c["ko"] += 1
+    c["min"] += int(e.get("minutes") or 0)
+    c["g"] += int(e.get("grammes") or 0)
+
+
+def bilan_historique(lignes, maintenant=None):
+    """{"jours": {"AAAA-MM-JJ": {machine: compte}}, "dernier": {machine: ms},
+    "lignes": [les dernières, compactes]}.
+
+    Un compte : n impressions, ok finies, ko ratées ou interrompues, min
+    minutes machine, g grammes (quand le fichier venait de la bibliothèque).
+    L'app en tire les totaux (7 jours, 30 jours, depuis le début) : publier
+    des totaux glissants changerait le message tout seul, chaque jour, et
+    le republierait pour rien. Seules les impressions comptent : pas les
+    envois de fichier, pas les calibrations automatiques."""
+    jours = {}
+    dernier = {}
+    garde = []
+    for e in lignes:
+        if e.get("etat") not in ISSUES_IMPRESSION or not e.get("machine"):
+            continue
+        if CALIBRATION.search(str(e.get("fichier") or "")):
+            continue
+        nom = ANCIENS_NOMS.get(e["machine"], e["machine"])
+        quand = int(e.get("fin") or e.get("at") or 0)
+        if not quand:
+            continue
+        jour = time.strftime("%Y-%m-%d", time.localtime(quand / 1000))
+        _ajouter(jours.setdefault(jour, {}).setdefault(nom, _vide()), e)
+        dernier[nom] = max(dernier.get(nom, 0), quand)
+        garde.append((quand, e, nom))
+    garde.sort(key=lambda x: x[0], reverse=True)
+    compactes = []
+    for quand, e, nom in garde[:GARDE_LIGNES]:
+        l = {"m": nom, "f": str(e.get("fichier") or "")[:80], "e": e.get("etat"),
+             "fin": quand, "min": int(e.get("minutes") or 0)}
+        if e.get("grammes"):
+            l["g"] = int(e["grammes"])
+        if e.get("plateau") and e.get("chemin"):
+            l["p"] = e.get("plateau")
+        if e.get("etat") != "fini":
+            b = e.get("brut") or {}
+            if b.get("layer_num"):
+                l["c"] = b.get("layer_num")
+                l["cs"] = b.get("total_layer_num")
+            if isinstance(e.get("pourcent"), int) and e["pourcent"] >= 0:
+                l["pc"] = e["pourcent"]
+        compactes.append(l)
+    return {"jours": jours, "dernier": dernier, "lignes": compactes}
+
+
 _PUBLIE = {"empreinte": None, "at": 0}
 
 
@@ -2413,6 +2497,7 @@ def resume(index):
         accuses = list(ACCUSES[-12:])
     return {"familles": index.get("familles") or [], "fichiers": fichiers,
             "commandes": index.get("commandes") or [],
+            "histo": index.get("histo") or {},
             "accuses": accuses, "synchro": copies["machines"]}
 
 

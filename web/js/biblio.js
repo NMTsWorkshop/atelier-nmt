@@ -40,11 +40,11 @@ function biblioCharger(silencieux) {
     } else {
       BIB_ERREUR = (res && res.error) || 'réponse vide du relais';
     }
-    if (TAB === 'biblio' || TAB === 'orders') render();
+    if (TAB === 'biblio' || TAB === 'orders' || TAB === 'historique') render();
   }).catch(e => {
     BIB_CHARGE = false;
     BIB_ERREUR = e && e.message ? e.message : String(e);
-    if (TAB === 'biblio' || TAB === 'orders') render();
+    if (TAB === 'biblio' || TAB === 'orders' || TAB === 'historique') render();
   });
 }
 
@@ -110,7 +110,6 @@ function renderBiblio() {
       ? encours + ' commande' + (encours > 1 ? 's' : '') + ' en cours'
       : tous.length + ' fichier' + (tous.length > 1 ? 's' : '')) +
       (reste ? ' · ' + reste + ' plateau' + (reste > 1 ? 'x' : '') + ' à sortir' : ' · rien à sortir'),
-    '<button class="tb-btn" onclick="biblioHistorique()">' + iconClock() + 'Historique</button>' +
     '<button class="tb-btn" onclick="biblioRafraichir()">' + iconSync() + '</button>');
 
   /* le bandeau des envois vient avant tout le reste, et surtout avant les

@@ -102,4 +102,21 @@ verifie(B.hauteur_couche(entier, 1, 50) == 10.0, "dernière couche du plateau 1"
 verifie(B.hauteur_couche(entier, 1, 51) is None, "hors du fichier : rien d'inventé")
 verifie(B.hauteur_couche(entier, 2, 0) is None, "couche 0 : rien")
 
+print("--- l'historique pour l'onglet")
+h = B.bilan_historique([
+    {"machine": "P1S 1", "etat": "fini", "fichier": "a", "fin": 1796560000000, "minutes": 60, "grammes": 100},
+    {"machine": "Alpha", "etat": "interrompu", "fichier": "b", "fin": 1796570000000, "minutes": 5,
+     "brut": {"layer_num": 108, "total_layer_num": 1032}, "pourcent": 40},
+    {"machine": "P1S 1", "etat": "envoyé", "at": 1796570000001},
+    {"machine": "P1S 2", "etat": "fini", "fichier": "auto_cali_for_user_param.gcode", "fin": 1796570000002},
+    {"machine": "K2 Plus 1", "etat": "fini", "fichier": "c", "fin": 1790000000000, "minutes": 10},
+])
+jour = h["jours"]["2026-12-06"]
+verifie(list(jour) == ["Alpha"] and jour["Alpha"]["n"] == 2, "l'ancien nom compte pour Alpha", jour)
+verifie(jour["Alpha"] == {"n": 2, "ok": 1, "ko": 1, "min": 65, "g": 100}, "finies, ratées, minutes, grammes", jour)
+verifie("Bravo" not in h["dernier"], "ni envoi ni calibration", h["dernier"])
+verifie("K2 Plus 1" in h["dernier"], "une machine partie garde son historique")
+verifie(h["lignes"][0]["c"] == 108 and h["lignes"][0]["m"] == "Alpha", "la couche d'arrêt suit", h["lignes"][0])
+verifie("histo" in B.resume(b.index()), "publié avec la bibliothèque")
+
 print("\nTout est passé (%d vérifications)." % faits)
