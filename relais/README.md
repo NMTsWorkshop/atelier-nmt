@@ -316,6 +316,19 @@ machine, s'il y est déjà.
 
 Pour couper la copie : `"synchro": false` dans `relais.json`.
 
+### Qui a fait quoi
+
+Chaque plateau garde ses sorties : quelle machine, à quelle heure, et si
+c'est la machine qui l'a annoncé (« vu par la machine ») ou un geste dans
+l'app (« coché à la main »). Un plateau raté garde où il s'est arrêté :
+machine, heure, couche et hauteur Z lue dans le gcode — de quoi recouper la
+pièce dans Bambu Studio et ne réimprimer que la fin.
+
+Ce qui tourne est écrit dans `gcodes/.en_cours.json`. Une coupure qui
+emporte le Pi avec les machines ne fait donc plus rien perdre : au
+redémarrage, le relais retrouve ce qui imprimait, constate que la machine
+est à l'arrêt, et marque le plateau à refaire avec la dernière couche vue.
+
 ## L'Echo de la chambre annonce les fins
 
 Quand une machine termine (ou s'arrête en erreur), l'Echo de la chambre le

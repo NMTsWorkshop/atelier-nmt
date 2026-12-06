@@ -521,6 +521,25 @@ const errors = [];
     await page.waitForTimeout(150);
   });
 
+  await step('un plateau dit qui l\'a sorti, ou où il s\'est arrêté', async () => {
+    const vu = await page.evaluate(() => {
+      const t = Date.now();
+      const p = { idx: 2, etat: 'fait', exemplaires: 1, faits: 1,
+                  par: [{ m: 'Charlie', at: t, auto: true }] };
+      const q = { idx: 3, etat: 'refaire', exemplaires: 1, faits: 0,
+                  rate: { m: 'Foxtrot', at: t, issue: 'interrompu', couche: 108, couches: 1032, z: 21.6 } };
+      const r = { idx: 4, etat: 'fait', exemplaires: 1, faits: 1, par: [{ m: '', at: t, auto: false }] };
+      return [tracePlateau(p), tracePlateau(q), tracePlateau(r),
+              ligneplateau('x', Object.assign({ minutes: 60 }, q))];
+    });
+    if (!/^Fait par Charlie à \d\d:\d\d · vu par la machine$/.test(vu[0]))
+      throw new Error('machine et heure de la sortie : ' + vu[0]);
+    if (!/Arrêté sur Foxtrot à \d\d:\d\d \(interrompu\) · couche 108\/1032 · Z 21,6 mm/.test(vu[1]))
+      throw new Error('où recouper : ' + vu[1]);
+    if (!/coché à la main/.test(vu[2])) throw new Error('le geste à la main se distingue : ' + vu[2]);
+    if (!/Z 21,6 mm/.test(vu[3])) throw new Error('affiché dans la ligne du plateau');
+  });
+
   await step('plus de Déposer dans la fiche', async () => {
     await page.click('#view [data-bib*="casque_jetpack"]');
     await page.waitForTimeout(300);

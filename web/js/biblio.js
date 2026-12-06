@@ -538,6 +538,35 @@ function ficheFichierSheet(chemin) {
   sheet(html, () => { if (f.multi && !BIB.canal) chargerApercus(f); });
 }
 
+/* Qui a sorti ce plateau, ou où il s'est arrêté : de quoi vérifier ce que
+   le relais a compté tout seul. « vu par la machine » : le relais l'a vu
+   finir ; « coché » : c'est un geste fait dans l'app. */
+function quandDit(ts) {
+  return (new Date(ts).toDateString() === new Date().toDateString() ? ' à ' : ' le ') + fmtDayClock(ts);
+}
+
+function tracePlateau(p) {
+  if (p.etat === 'refaire' && p.rate) {
+    const r = p.rate;
+    const morceaux = ['Arrêté' + (r.m ? ' sur ' + r.m : '') + (r.at ? quandDit(r.at) : '') +
+                      (r.issue === 'échec' ? ' (échec)' : r.issue === 'interrompu' ? ' (interrompu)' : '')];
+    if (r.couche) morceaux.push('couche ' + r.couche + (r.couches ? '/' + r.couches : ''));
+    if (r.z) morceaux.push('Z ' + String(r.z).replace('.', ',') + ' mm');
+    return morceaux.join(' · ');
+  }
+  const par = p.par || [];
+  if (p.etat === 'fait' && par.length) {
+    const d = par[par.length - 1];
+    return 'Fait' + (d.m ? ' par ' + d.m : '') + (d.at ? quandDit(d.at) : '') +
+      (d.auto ? ' · vu par la machine' : ' · coché à la main') +
+      (par.length > 1 && p.exemplaires > 1 ? ' (' + par.length + ' sorties)' : '');
+  }
+  if (p.etat === 'fait' && (p.machines || []).length) {
+    return 'Fait par ' + p.machines.join(', ');
+  }
+  return '';
+}
+
 function ligneplateau(chemin, p) {
   const cle = JSON.stringify(chemin).replace(/"/g, '&quot;');
   const e = ETATS_PLATEAU[p.etat] || ETATS_PLATEAU.attente;
@@ -548,6 +577,7 @@ function ligneplateau(chemin, p) {
   if (p.exemplaires > 1) infos.push(p.faits + ' sur ' + p.exemplaires);
   if (p.etat === 'encours' && p.machine_en_cours) infos.push('sur ' + p.machine_en_cours);
   const objets = (p.objets || []).join(', ');
+  const trace = tracePlateau(p);
 
   /* pendant l'impression on ne propose rien : le relais conclura tout seul,
      et un geste de trop ne ferait qu'embrouiller le compte */
@@ -573,6 +603,7 @@ function ligneplateau(chemin, p) {
         '<div class="t">Plateau ' + p.idx + ' ' + badge(e.cls, e.mot) + '</div>' +
         '<div class="s">' + esc(objets || infos.join(' · ')) + '</div>' +
         (objets && infos.length ? '<div class="s">' + esc(infos.join(' · ')) + '</div>' : '') +
+        (trace ? '<div class="s trace">' + esc(trace) + '</div>' : '') +
       '</div>' + action +
     '</div></div>';
 }

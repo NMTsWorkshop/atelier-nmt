@@ -175,9 +175,13 @@ class Bibliotheque(object):
                 e.pop("commande", None)
         return self._modifier(chemin, faire)
 
-    def marquer(self, chemin, plateau, fait=True, machine=""):
-        """« Celui-là, il est sorti » — ou l'inverse quand on s'est trompé."""
-        quand = int(time.time() * 1000)
+    def marquer(self, chemin, plateau, fait=True, machine="", auto=False, quand=None):
+        """« Celui-là, il est sorti » — ou l'inverse quand on s'est trompé.
+
+        Chaque sortie garde qui l'a faite, quand, et si c'est la machine qui
+        l'a dit (« auto ») ou Nathan qui l'a cochée : c'est ce qui permet de
+        vérifier, dans l'app, ce que le relais a compté tout seul."""
+        quand = int(quand or time.time() * 1000)
 
         def faire(e):
             p = e.setdefault("plateaux", {}).setdefault(str(int(plateau)), {})
@@ -186,12 +190,25 @@ class Bibliotheque(object):
                 p["faits"] = faits + 1
                 p["dernier"] = quand
                 p.pop("refaire", None)
+                p.pop("rate", None)
                 if machine:
                     noms = p.setdefault("machines", [])
                     if machine not in noms:
                         noms.append(machine)
+                par = p.setdefault("par", [])
+                par.append({"m": machine or "", "at": quand, "auto": bool(auto)})
+                del par[:-10]
             else:
                 p["faits"] = max(0, faits - 1)
+                # on retire la dernière sortie cochée à la main, jamais une
+                # que la machine a annoncée
+                par = p.get("par") or []
+                for i in range(len(par) - 1, -1, -1):
+                    if not par[i].get("auto"):
+                        par.pop(i)
+                        break
+                if not par:
+                    p.pop("par", None)
                 if p["faits"] == 0:
                     p.pop("faits", None)
                     p.pop("dernier", None)
@@ -232,15 +249,19 @@ class Bibliotheque(object):
                     out.setdefault(base_nom(nom), []).append(rel)
         return out
 
-    def marquer_refaire(self, chemin, plateau, refaire=True):
+    def marquer_refaire(self, chemin, plateau, refaire=True, rate=None):
         """Un plateau qui s'est mal terminé reste signalé tant qu'il n'est
-        pas ressorti : c'est le seul moyen de ne pas oublier de le refaire."""
+        pas ressorti : c'est le seul moyen de ne pas oublier de le refaire.
+        « rate » dit où et comment : machine, heure, issue, couche, hauteur."""
         def faire(e):
             p = e.setdefault("plateaux", {}).setdefault(str(int(plateau)), {})
             if refaire:
                 p["refaire"] = True
+                if rate:
+                    p["rate"] = rate
             else:
                 p.pop("refaire", None)
+                p.pop("rate", None)
             if not p:
                 e["plateaux"].pop(str(int(plateau)), None)
             if not e.get("plateaux"):
@@ -300,7 +321,10 @@ class Bibliotheque(object):
                 voulu = int(r.get("exemplaires", demande_fichier))
                 faits = int(r.get("faits", 0))
                 sorties.append(dict(p, exemplaires=voulu, faits=faits,
-                                    manuel=faits,
+                                    manuel=sum(1 for x in (r.get("par") or [])
+                                               if not x.get("auto")) if r.get("par") else faits,
+                                    par=(r.get("par") or [])[-5:],
+                                    rate=r.get("rate") or None,
                                     reste=max(0, voulu - faits),
                                     dernier=r.get("dernier", 0),
                                     machines=r.get("machines") or [],
@@ -319,8 +343,13 @@ class Bibliotheque(object):
                                            "objets": [], "vignette": ""}
             # « manuel » : la part cochee a la main. Seule celle-la se
             # decoche — ce que le relais a vu sortir, lui, est un fait.
+            # qui l'a fait : ce que l'historique a vu sortir des machines, et
+            # ce qui a été coché à la main
+            par = sorted(list(passe.get("par") or []) + list(r.get("par") or []),
+                         key=lambda x: x.get("at") or 0)[-5:]
             sorties = [dict(seul, exemplaires=demande_fichier, faits=faits,
                             manuel=int(r.get("faits", 0)),
+                            par=par, rate=r.get("rate") or None,
                             reste=max(0, demande_fichier - faits),
                             dernier=dernier, machines=machines,
                             refaire=bool(r.get("refaire")))]
@@ -448,8 +477,12 @@ class Bibliotheque(object):
                 cle = base_nom(PLATEAU_SUFFIXE.sub("", str(e.get("fichier") or "")))
             if not cle:
                 continue
-            c = out.setdefault(cle, {"faits": 0, "dernier": 0, "machines": [], "minutes": 0})
+            c = out.setdefault(cle, {"faits": 0, "dernier": 0, "machines": [], "minutes": 0,
+                                     "par": []})
             c["faits"] += 1
+            c["par"].append({"m": e.get("machine") or "", "at": e.get("fin") or e.get("at") or 0,
+                             "auto": True})
+            del c["par"][:-5]
             quand = e.get("fin") or e.get("at") or 0
             c["dernier"] = max(c["dernier"], quand)
             c["minutes"] += int(e.get("minutes") or 0)
@@ -2011,8 +2044,55 @@ def consos_publiques():
     return list(CONSOS)
 
 
+# Ce qui tourne est aussi écrit sur le disque. Une coupure de courant qui
+# emporte le Pi avec les machines vidait EN_COURS : au redémarrage, le
+# relais trouvait des machines à l'arrêt sans savoir qu'elles imprimaient,
+# et le plateau n'était ni compté, ni signalé à refaire. Relu au premier
+# relevé, il conclut ce qui s'est passé pendant qu'il dormait — avec la
+# dernière couche vue, d'où l'on tire la hauteur où recouper la pièce.
+_EN_COURS_DISQUE = {"lu": False, "ecrit": None}
+
+
+def _en_cours_chemin(biblio):
+    return os.path.join(biblio.racine, ".en_cours.json")
+
+
+def _relire_en_cours(biblio):
+    if _EN_COURS_DISQUE["lu"]:
+        return
+    _EN_COURS_DISQUE["lu"] = True
+    try:
+        with open(_en_cours_chemin(biblio), encoding="utf-8") as f:
+            for cle, suivi in (json.load(f) or {}).items():
+                EN_COURS.setdefault(cle, suivi)
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def _garder_en_cours(biblio):
+    corps = json.dumps(EN_COURS, ensure_ascii=False, sort_keys=True)
+    if corps == _EN_COURS_DISQUE["ecrit"]:
+        return
+    try:
+        chemin = _en_cours_chemin(biblio)
+        with open(chemin + ".tmp", "w", encoding="utf-8") as f:
+            f.write(corps)
+        os.replace(chemin + ".tmp", chemin)
+        _EN_COURS_DISQUE["ecrit"] = corps
+    except OSError:
+        pass
+
+
 def suivre(biblio, etats):
     """À appeler après chaque relevé. Renvoie les lignes ajoutées."""
+    _relire_en_cours(biblio)
+    try:
+        return _suivre(biblio, etats)
+    finally:
+        _garder_en_cours(biblio)
+
+
+def _suivre(biblio, etats):
     ajouts = []
     for cle, etat in (etats or {}).items():
         if not etat.get("ok") or etat.get("stale"):
@@ -2041,6 +2121,7 @@ def suivre(biblio, etats):
                 if chemin:
                     oublier_publication()      # l'app doit voir « en cours »
             else:
+                suivi["vu"] = etat.get("at")
                 suivi["pourcent"] = max(suivi.get("pourcent", -1), pourcent)
                 if etat.get("brut"):
                     suivi["brut"] = etat["brut"]
@@ -2077,10 +2158,13 @@ def suivre(biblio, etats):
             continue        # état qu'on ne sait pas lire : on ne conclut pas
 
         debut = suivi.get("debut") or etat.get("at")
+        # interrompue : l'arrêt date du dernier relevé où elle imprimait,
+        # pas du moment où on s'en aperçoit (le Pi a pu être coupé avec elle)
+        fin = (suivi.get("vu") or etat.get("at")) if issue == "interrompu" else etat.get("at")
         ligne = {"machine": nom, "fichier": suivi["fichier"], "etat": issue,
                  "slot": suivi.get("slot") or "",
-                 "debut": debut, "fin": etat.get("at"),
-                 "minutes": max(0, int(((etat.get("at") or 0) - (debut or 0)) / 60000)),
+                 "debut": debut, "fin": fin,
+                 "minutes": max(0, int(((fin or 0) - (debut or 0)) / 60000)),
                  "pourcent": suivi.get("pourcent", -1)}
         # ce que la machine disait d'elle-même pendant l'impression : c'est
         # là-dedans qu'on cherchera de quoi reconnaître le plateau imprimé
@@ -2098,7 +2182,7 @@ def suivre(biblio, etats):
             if grammes:
                 ligne["grammes"] = grammes
             conclure_plateau(biblio, suivi["chemin"], suivi.get("plateau") or 1,
-                             issue, nom)
+                             issue, nom, quand=fin, brut=suivi.get("brut"))
             noter_conso(ligne)
         biblio.noter(ligne)
         ajouts.append(ligne)
@@ -2940,19 +3024,64 @@ def resoudre_plateau(biblio, nom_machine, fichier, brut, prevu=None):
     return (chemin, idx) if idx else (None, None)
 
 
-def conclure_plateau(biblio, chemin, plateau, issue, machine):
-    """Un plateau qui vient de finir : sorti, ou à refaire."""
+def hauteur_couche(entier, plateau, couche):
+    """La hauteur (mm) du dessus de la couche « couche » d'un plateau, lue
+    dans le gcode du .3mf (« ; Z_HEIGHT: » à chaque changement de couche).
+    None si on ne sait pas : un fichier qui n'est pas de Bambu Studio, ou
+    une couche hors du fichier."""
     try:
-        multi = len(plateaux(biblio.verifier(chemin))) > 1
+        couche = int(couche)
+        if couche <= 0:
+            return None
+        with zipfile.ZipFile(entier) as z:
+            nom = "Metadata/plate_%d.gcode" % int(plateau or 1)
+            if nom not in z.namelist():
+                gcodes = [n for n in z.namelist() if PLATEAU_GCODE.search(n)]
+                if len(gcodes) != 1:
+                    return None
+                nom = gcodes[0]
+            n = 0
+            with z.open(nom) as f:
+                for ligne in f:
+                    if ligne.startswith(b"; Z_HEIGHT:"):
+                        n += 1
+                        if n == couche:
+                            return round(float(ligne.split(b":", 1)[1]), 2)
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+        pass
+    return None
+
+
+def conclure_plateau(biblio, chemin, plateau, issue, machine, quand=None, brut=None):
+    """Un plateau qui vient de finir : sorti, ou à refaire. Dans les deux
+    cas on garde quelle machine, quand, et pour un raté, où elle s'est
+    arrêtée — de quoi recouper la pièce et ne réimprimer que la fin."""
+    try:
+        entier = biblio.verifier(chemin)
+        multi = len(plateaux(entier)) > 1
     except ValueError:
         return
     if issue == "fini":
         if multi:
-            biblio.marquer(chemin, plateau, True, machine)
+            biblio.marquer(chemin, plateau, True, machine, auto=True, quand=quand)
         else:
             # un fichier à un seul plateau est déjà compté par l'historique :
             # le marquer en plus le ferait compter deux fois
             biblio.marquer_refaire(chemin, plateau, False)
     else:
-        biblio.marquer_refaire(chemin, plateau, True)
+        b = brut or {}
+        rate = {"m": machine or "", "at": int(quand or time.time() * 1000), "issue": issue}
+        try:
+            couche = int(b.get("layer_num") or 0)
+            total = int(b.get("total_layer_num") or 0)
+        except (TypeError, ValueError):
+            couche = total = 0
+        if couche > 0:
+            rate["couche"] = couche
+            if total:
+                rate["couches"] = total
+            z = hauteur_couche(entier, plateau, couche)
+            if z:
+                rate["z"] = z
+        biblio.marquer_refaire(chemin, plateau, True, rate=rate)
     oublier_publication()
