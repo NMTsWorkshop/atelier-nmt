@@ -976,6 +976,37 @@ const errors = [];
     await page.evaluate(() => { window.__envois = []; biblioArreterSuivi(); });
   });
 
+  await step('les machines se trient : ordre du parc ou fin la plus proche', async () => {
+    const vu = await page.evaluate(() => {
+      const avant = DB.machines, tri = DB.settings.triMachines;
+      const t = Date.now();
+      DB.machines = [
+        { id: 'a', name: 'Alpha', status: 'idle' },
+        { id: 'b', name: 'Bravo', status: 'running', timer: { endAt: t + 3 * 3600000 } },
+        { id: 'c', name: 'Charlie', status: 'running', timer: { endAt: t + 3600000 } },
+        { id: 'd', name: 'Delta', status: 'paused' },
+        { id: 'e', name: 'Echo', status: 'done', timer: { endAt: t - 60000 } }
+      ];
+      const parc = machinesTriees('parc').map(m => m.name).join(',');
+      const fin = machinesTriees('fin').map(m => m.name).join(',');
+      const ordreIntact = DB.machines.map(m => m.name).join(',');
+      DB.machines = avant;
+      go('machines');
+      const puces = [...document.querySelectorAll('#view .chips .chip')].map(b => b.textContent + (b.classList.contains('on') ? '*' : ''));
+      trierMachines('fin');
+      const garde = DB.settings.triMachines;
+      trierMachines(tri === 'fin' ? 'fin' : 'parc');
+      return { parc, fin, ordreIntact, puces, garde };
+    });
+    if (vu.parc !== 'Alpha,Bravo,Charlie,Delta,Echo') throw new Error('ordre du parc : ' + vu.parc);
+    if (vu.fin !== 'Echo,Charlie,Bravo,Delta,Alpha') throw new Error('fin la plus proche : ' + vu.fin);
+    if (vu.ordreIntact !== 'Alpha,Bravo,Charlie,Delta,Echo') throw new Error('trier ne doit pas changer le parc');
+    if (vu.puces.join('|').indexOf('Ordre du parc') < 0 || vu.puces.join('|').indexOf('Fin la plus proche') < 0)
+      throw new Error('les deux choix sont affichés : ' + vu.puces);
+    if (vu.garde !== 'fin') throw new Error('le choix est retenu');
+    await page.evaluate(() => go('biblio'));
+  });
+
   await step('l\'historique a son onglet', async () => {
     await page.click('#tabbar .tab[data-tab=historique]');
     await page.waitForTimeout(400);

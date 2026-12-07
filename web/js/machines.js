@@ -29,8 +29,55 @@ function renderMachines() {
 
   const warn = nativeWarningBanner();
 
-  return warn + bandeauServeur() + barreAtelier() + '<div class="stack">' +
-    DB.machines.map(machineCard).join('') + '</div>';
+  const tri = DB.settings.triMachines === 'fin' ? 'fin' : 'parc';
+  const choix = '<div class="chips" style="margin-bottom:10px">' +
+    '<button type="button" class="chip' + (tri === 'parc' ? ' on' : '') + '" onclick="trierMachines(\'parc\')">Ordre du parc</button>' +
+    '<button type="button" class="chip' + (tri === 'fin' ? ' on' : '') + '" onclick="trierMachines(\'fin\')">Fin la plus proche</button>' +
+    '</div>';
+
+  return warn + bandeauServeur() + barreAtelier() + choix + '<div class="stack">' +
+    machinesTriees(tri).map(machineCard).join('') + '</div>';
+}
+
+/* Deux façons de lire le parc.
+
+   « Ordre du parc » : Alpha, Bravo, Charlie… — l'ordre habituel, celui des
+   machines dans la pièce.
+
+   « Fin la plus proche » : ce qui demande quelqu'un en premier. D'abord les
+   machines qui ont fini et attendent d'être déchargées, puis celles qui
+   impriment, de la fin la plus proche à la plus lointaine ; ensuite les
+   pauses, et les libres en dernier — elles n'ont rien qui se termine. À
+   rang égal, l'ordre du parc. */
+function machinesTriees(tri) {
+  const liste = DB.machines.slice();
+  if (tri !== 'fin') return liste;
+  const now = Date.now();
+  const cle = m => {
+    const live = (m.printer && m.printer.host && Printers.fresh(m.id)) ? Printers.state(m.id) : null;
+    if (live && live.state === 'printing') {
+      const fin = Printers.endAt(m.id);
+      if (Printers.stale(m.id) && fin && fin <= now) return [0, fin];   // sans doute fini
+      return [1, fin || 9e15];   // sans heure de fin : après les autres
+    }
+    if (live && live.state === 'paused') return [2, 0];
+    if (live && (live.state === 'finished' || live.state === 'idle') && m.status !== 'idle') return [0, 0];
+    if (m.status === 'done') return [0, m.timer ? m.timer.endAt : 0];
+    if (m.status === 'running' && m.timer) return [1, m.timer.endAt];
+    if (m.status === 'paused') return [2, 0];
+    return [3, 0];
+  };
+  const rang = new Map(liste.map((m, i) => [m, cle(m).concat(i)]));
+  return liste.sort((a, b) => {
+    const x = rang.get(a), y = rang.get(b);
+    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+  });
+}
+
+function trierMachines(tri) {
+  DB.settings.triMachines = tri;
+  save();
+  render();
 }
 
 
