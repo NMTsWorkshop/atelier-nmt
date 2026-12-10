@@ -149,4 +149,20 @@ inline bool perime(long long maintenantMs, long long atMs) {
     return atMs <= 0 || (maintenantMs - atMs) > PERIME_MS;
 }
 
+// --- ce que dit le serveur quand il ne repond pas bien -------------------
+
+// Le code rendu par HTTPClient, traduit en ce qu'il faut aller verifier.
+// Un code negatif veut dire que la connexion n'a meme pas abouti : rien n'a
+// ete lu, le jeton n'y est pour rien. C'est presque toujours le pare-feu
+// entre le wifi de l'ecran et le serveur, ou le serveur eteint.
+inline std::string messageHttp(int code) {
+    if (code == 200) return "";
+    if (code == 401) return "jeton refuse : retape-le dans le portail de l'ecran";
+    if (code == 404) return "le serveur ne connait pas /etat : relais trop ancien";
+    if (code >= 500) return "le serveur a plante en repondant (HTTP " + std::to_string(code) + ")";
+    if (code > 0)    return "serveur : HTTP " + std::to_string(code);
+    if (code == -11) return "le serveur ne repond plus a temps";
+    return "connexion impossible : pare-feu ou serveur eteint";
+}
+
 }  // namespace nmt

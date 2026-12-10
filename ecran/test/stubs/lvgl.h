@@ -21,7 +21,9 @@ typedef void (*lv_event_cb_t)(lv_event_t*);
 #define LV_OPA_TRANSP 0
 
 enum { LV_ALIGN_TOP_LEFT = 1, LV_ALIGN_TOP_RIGHT, LV_ALIGN_CENTER };
-enum { LV_FLEX_FLOW_COLUMN = 1, LV_FLEX_FLOW_ROW };
+enum { LV_FLEX_FLOW_COLUMN = 1, LV_FLEX_FLOW_ROW, LV_FLEX_FLOW_ROW_WRAP };
+typedef uint8_t lv_text_align_t;
+enum { LV_TEXT_ALIGN_AUTO = 0, LV_TEXT_ALIGN_LEFT, LV_TEXT_ALIGN_CENTER, LV_TEXT_ALIGN_RIGHT };
 enum { LV_DIR_VER = 1, LV_DIR_HOR };
 enum { LV_SCROLLBAR_MODE_OFF = 0, LV_SCROLLBAR_MODE_AUTO };
 enum {
@@ -66,6 +68,8 @@ void lv_obj_set_style_border_width(lv_obj_t* obj, int32_t v, int sel);
 void lv_obj_set_style_radius(lv_obj_t* obj, int32_t v, int sel);
 void lv_obj_set_style_pad_all(lv_obj_t* obj, int32_t v, int sel);
 void lv_obj_set_style_pad_row(lv_obj_t* obj, int32_t v, int sel);
+void lv_obj_set_style_pad_column(lv_obj_t* obj, int32_t v, int sel);
+void lv_obj_set_style_text_align(lv_obj_t* obj, lv_text_align_t v, int sel);
 void lv_obj_set_style_text_font(lv_obj_t* obj, const lv_font_t* v, int sel);
 void lv_obj_set_style_text_color(lv_obj_t* obj, lv_color_t v, int sel);
 void lv_timer_handler(void);

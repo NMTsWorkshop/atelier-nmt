@@ -15,11 +15,15 @@
 
 namespace nmt {
 
-// 800x480 : un bandeau de 44, puis cinq cartes de 80 espacees de 8.
+// 800x480 : un bandeau de 44, puis deux colonnes de trois cartes. Six
+// machines tiennent sans rien faire defiler : c'est le parc de l'atelier.
+// Au-dela, la liste defile.
 const int LARGEUR = 800;
 const int HAUTEUR = 480;
 const int BANDEAU = 44;
-const int CARTE_H = 80;
+const int ECART = 8;
+const int CARTE_L = (LARGEUR - 3 * ECART) / 2;                 // 388
+const int CARTE_H = (HAUTEUR - BANDEAU - 4 * ECART) / 3;       // 134
 
 inline lv_color_t coul(unsigned long hex) { return lv_color_hex((uint32_t)hex); }
 
@@ -80,15 +84,16 @@ inline void construire(Vue& v) {
     v.heure = libelle(haut, "--:--", &lv_font_montserrat_14, Couleurs::txt3);
     lv_obj_align(v.heure, LV_ALIGN_TOP_RIGHT, -16, 15);
 
-    // La liste defile : cinq machines tiennent a l'ecran, une sixieme se
-    // trouve en poussant. Mieux que de les retrecir toutes.
+    // Deux colonnes : six machines a l'ecran d'un coup. Une septieme se
+    // trouverait en poussant, plutot que de les retrecir toutes.
     v.liste = lv_obj_create(ec);
     lv_obj_set_size(v.liste, LARGEUR, HAUTEUR - BANDEAU);
     lv_obj_set_pos(v.liste, 0, BANDEAU);
     styleFond(v.liste, Couleurs::bg, 0, 0);
-    lv_obj_set_style_pad_all(v.liste, 8, 0);
-    lv_obj_set_style_pad_row(v.liste, 8, 0);
-    lv_obj_set_flex_flow(v.liste, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(v.liste, ECART, 0);
+    lv_obj_set_style_pad_row(v.liste, ECART, 0);
+    lv_obj_set_style_pad_column(v.liste, ECART, 0);
+    lv_obj_set_flex_flow(v.liste, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_scroll_dir(v.liste, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(v.liste, LV_SCROLLBAR_MODE_OFF);
 }
@@ -101,47 +106,23 @@ inline void carte(lv_obj_t* parent, const Etat& e, long long maintenantMs) {
     const unsigned long teinte = vieux ? Couleurs::warn : etatCouleur(e);
 
     lv_obj_t* c = lv_obj_create(parent);
-    lv_obj_set_size(c, LARGEUR - 16, CARTE_H);
+    lv_obj_set_size(c, CARTE_L, CARTE_H);
     styleFond(c, Couleurs::card, crie ? teinte : Couleurs::line, 14);
     if (crie) lv_obj_set_style_border_width(c, 2, 0);
     lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(c, LV_OBJ_FLAG_EVENT_BUBBLE);
 
+    // 1re ligne : la pastille, le nom, et a droite ce qu'on vient lire de
+    // loin — le temps restant en gros, ou l'etat.
     lv_obj_t* point = lv_obj_create(c);
     lv_obj_set_size(point, 14, 14);
-    lv_obj_set_pos(point, 16, 15);
+    lv_obj_set_pos(point, 16, 19);
     styleFond(point, teinte, 0, 7);
 
     lv_obj_t* nom = libelle(c, e.nom.c_str(), &lv_font_montserrat_20,
                             Couleurs::txt);
-    lv_obj_set_pos(nom, 40, 12);
+    lv_obj_set_pos(nom, 40, 14);
 
-    // Sous le nom : le fichier s'il imprime, sinon ce qu'elle fait. Et si la
-    // lecture date, c'est ca qu'on dit a la place — un chiffre qui a l'air
-    // frais alors qu'il a vingt minutes, c'est ce qui fait perdre confiance.
-    std::string dessous;
-    unsigned long couleurDessous = Couleurs::txt2;
-    if (vieux) {
-        dessous = fraicheurTexte(maintenantMs, e.at);
-        couleurDessous = Couleurs::warn;
-    } else if (!e.ok || e.state == "failed") {
-        dessous = etatTexte(e);
-        couleurDessous = e.ok ? Couleurs::bad : Couleurs::warn;
-    } else if (e.fichier.size()) {
-        dessous = e.fichier;
-    } else {
-        dessous = etatTexte(e);
-        couleurDessous = Couleurs::txt3;
-    }
-
-    lv_obj_t* sous = libelle(c, dessous.c_str(), &lv_font_montserrat_14,
-                             couleurDessous);
-    lv_obj_set_width(sous, 430);
-    lv_label_set_long_mode(sous, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_pos(sous, 40, 42);
-
-    // A droite : le temps restant en gros, l'heure de fin en dessous. C'est
-    // ce qu'on vient lire de loin.
     const bool compte = e.ok && !vieux
                         && (e.state == "printing" || e.state == "paused")
                         && e.reste >= 0;
@@ -151,33 +132,71 @@ inline void carte(lv_obj_t* parent, const Etat& e, long long maintenantMs) {
                              compte ? &lv_font_montserrat_28
                                     : &lv_font_montserrat_20,
                              compte ? Couleurs::txt : teinte);
-    lv_obj_align(gros, LV_ALIGN_TOP_RIGHT, -16, compte ? 10 : 16);
+    lv_obj_set_style_text_align(gros, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_width(gros, CARTE_L - 150);
+    lv_label_set_long_mode(gros, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_align(gros, LV_ALIGN_TOP_RIGHT, -16, compte ? 8 : 14);
 
+    // 2e ligne : l'avancement a gauche, l'heure de fin a droite.
     if (compte) {
+        if (e.pourcent >= 0) {
+            std::string p = std::to_string(e.pourcent) + " %"
+                            + (e.state == "paused" ? "  en pause" : "");
+            lv_obj_t* lp = libelle(c, p.c_str(), &lv_font_montserrat_14,
+                                   e.state == "paused" ? Couleurs::warn : Couleurs::txt2);
+            lv_obj_set_pos(lp, 40, 48);
+        }
         std::string fin = heureFin(e.at, e.reste);
         if (fin.size()) {
             std::string t = "fin " + fin;
             lv_obj_t* f = libelle(c, t.c_str(), &lv_font_montserrat_14,
                                   Couleurs::txt3);
-            lv_obj_align(f, LV_ALIGN_TOP_RIGHT, -16, 46);
+            lv_obj_align(f, LV_ALIGN_TOP_RIGHT, -16, 48);
         }
+    }
+
+    // 3e ligne : le fichier s'il imprime, sinon ce qu'elle fait. Et si la
+    // lecture date, c'est ca qu'on dit a la place — un chiffre qui a l'air
+    // frais alors qu'il a vingt minutes, c'est ce qui fait perdre confiance.
+    std::string dessous;
+    unsigned long couleurDessous = Couleurs::txt2;
+    if (vieux) {
+        dessous = fraicheurTexte(maintenantMs, e.at);
+        couleurDessous = Couleurs::warn;
+    } else if (!e.ok || e.state == "failed" || e.erreur.size()) {
+        // l'erreur en clair quand le serveur la donne, sinon l'etat
+        dessous = e.erreur.size() ? e.erreur : etatTexte(e);
+        couleurDessous = e.ok ? Couleurs::bad : Couleurs::warn;
+    } else if (e.fichier.size()) {
+        dessous = e.fichier;
+    } else if (!compte) {
+        dessous = "";
+    }
+
+    if (dessous.size()) {
+        lv_obj_t* sous = libelle(c, dessous.c_str(), &lv_font_montserrat_14,
+                                 couleurDessous);
+        lv_obj_set_width(sous, CARTE_L - 56);
+        lv_label_set_long_mode(sous, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_pos(sous, 40, compte ? 76 : 56);
     }
 
     // La barre d'avancement ne se dessine que si on connait l'avancement.
     if (e.ok && !vieux && e.pourcent >= 0
         && (e.state == "printing" || e.state == "paused")) {
+        const int lb = CARTE_L - 32;
         lv_obj_t* fond = lv_obj_create(c);
-        lv_obj_set_size(fond, LARGEUR - 48, 4);
-        lv_obj_set_pos(fond, 16, CARTE_H - 16);
-        styleFond(fond, Couleurs::line, 0, 2);
+        lv_obj_set_size(fond, lb, 6);
+        lv_obj_set_pos(fond, 16, CARTE_H - 22);
+        styleFond(fond, Couleurs::line, 0, 3);
         lv_obj_remove_flag(fond, LV_OBJ_FLAG_SCROLLABLE);
 
-        int l = (LARGEUR - 48) * (e.pourcent > 100 ? 100 : e.pourcent) / 100;
+        int l = lb * (e.pourcent > 100 ? 100 : e.pourcent) / 100;
         if (l > 0) {
             lv_obj_t* barre = lv_obj_create(fond);
-            lv_obj_set_size(barre, l, 4);
+            lv_obj_set_size(barre, l, 6);
             lv_obj_set_pos(barre, 0, 0);
-            styleFond(barre, teinte, 0, 2);
+            styleFond(barre, teinte, 0, 3);
             lv_obj_remove_flag(barre, LV_OBJ_FLAG_SCROLLABLE);
         }
     }
@@ -185,7 +204,7 @@ inline void carte(lv_obj_t* parent, const Etat& e, long long maintenantMs) {
 
 // --- mise a jour -------------------------------------------------------
 
-// On refait les cartes a chaque releve au lieu de les modifier. Cinq cartes
+// On refait les cartes a chaque releve au lieu de les modifier. Six cartes
 // toutes les cinq secondes, LVGL n'en souffre pas, et ca supprime d'un coup
 // toute une famille de bugs ou l'affichage garde un morceau de l'etat
 // precedent.
@@ -215,7 +234,7 @@ inline void plageTexte(Vue& v, const std::string& titre,
                        const std::string& detail) {
     lv_obj_clean(v.liste);
     lv_obj_t* boite = lv_obj_create(v.liste);
-    lv_obj_set_size(boite, LARGEUR - 16, 200);
+    lv_obj_set_size(boite, LARGEUR - 2 * ECART, 200);
     styleFond(boite, Couleurs::card, Couleurs::line, 14);
     lv_obj_remove_flag(boite, LV_OBJ_FLAG_SCROLLABLE);
 

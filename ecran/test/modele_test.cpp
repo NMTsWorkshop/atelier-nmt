@@ -116,6 +116,13 @@ int main() {
     dire(nmt::etatCouleur(bizarre) == nmt::Couleurs::txt3,
          "et il ne se peint pas en couleur rassurante");
 
+    // ce que dit l'ecran quand le serveur ne repond pas bien
+    dire(nmt::messageHttp(200) == "", "200 : rien a dire");
+    dire(nmt::messageHttp(401).find("jeton") != std::string::npos, "401 : le jeton");
+    dire(nmt::messageHttp(-1).find("pare-feu") != std::string::npos, "pas de connexion : pare-feu ou serveur eteint");
+    dire(nmt::messageHttp(-11).find("temps") != std::string::npos, "delai depasse");
+    dire(nmt::messageHttp(502).find("502") != std::string::npos, "erreur serveur, avec son code");
+
     printf("\n==============================\n");
     if (rates) {
         printf("%d rate(s) sur %d verifications.\n", rates, faits);

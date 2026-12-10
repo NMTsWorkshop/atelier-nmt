@@ -67,7 +67,11 @@ static void lireReglages() {
     hote = reglages.getString("hote", "10.1.2.60");
 #endif
     port = reglages.getString("port", "8765");
+#ifdef NMT_JETON
+    jeton = reglages.getString("jeton", NMT_JETON);
+#else
     jeton = reglages.getString("jeton", "");
+#endif
     reglages.end();
 }
 
@@ -91,10 +95,11 @@ static bool relever(std::vector<nmt::Etat>& out, long long& atReleve,
     }
 
     String url = "http://" + hote + ":" + port + "/etat";
+    WiFiClient client;
     HTTPClient http;
     http.setConnectTimeout(3000);
     http.setTimeout(4000);
-    if (!http.begin(url)) {
+    if (!http.begin(client, url)) {
         dit = "adresse du serveur illisible";
         return false;
     }
@@ -102,8 +107,7 @@ static bool relever(std::vector<nmt::Etat>& out, long long& atReleve,
 
     int code = http.GET();
     if (code != 200) {
-        dit = code > 0 ? ("serveur : HTTP " + std::to_string(code))
-                       : std::string("serveur injoignable");
+        dit = nmt::messageHttp(code);
         http.end();
         return false;
     }
@@ -139,10 +143,25 @@ static void cycle() {
     if (bon) {
         nmt::majMachines(vue, machines, maintenant);
     } else if (machines.empty()) {
-        nmt::plageTexte(vue, "Serveur injoignable", dit +
-            ".\n\nL'ecran n'invente rien : tant qu'il ne lit pas le serveur, "
-            "il n'affiche aucun etat de machine. Verifie que le serveur est "
-            "allume et que son adresse est la bonne.");
+        // Tout ce que l'ecran sait de sa propre situation. Sans ca, « serveur
+        // injoignable » ne distingue pas un wifi tombe d'un jeton refuse ni
+        // d'un reseau qui separe l'ecran du serveur — et on flashe trois fois
+        // pour rien.
+        std::string ou = "wifi : ";
+        if (WiFi.status() == WL_CONNECTED) {
+            ou += std::string(WiFi.SSID().c_str()) + "   ip : "
+                + std::string(WiFi.localIP().toString().c_str())
+                + "   passerelle : "
+                + std::string(WiFi.gatewayIP().toString().c_str())
+                + "\nmac : " + std::string(WiFi.macAddress().c_str());
+        } else {
+            ou += "pas connecte";
+        }
+        std::string cible = "cible : http://" + std::string(hote.c_str())
+                          + ":" + std::string(port.c_str()) + "/etat"
+                          + (jeton.length() ? "   (avec jeton)" : "   (sans jeton)");
+        nmt::plageTexte(vue, "Serveur injoignable",
+            dit + "\n" + ou + "\n" + cible);
     }
 }
 
